@@ -12,8 +12,9 @@ import {
   PERIODS,
   type Market,
   type Filters,
-  type Period,
   type Mode,
+  type SortKey,
+  type PullbackZone,
 } from "./types";
 import { filterAndRank, assessFreshness } from "./domain";
 import ComparisonPanel from "./ComparisonPanel";
@@ -28,11 +29,20 @@ const DEFAULT_FILTERS: Filters = {
   yieldMin: "",
   yieldMax: "",
 };
+const PULLBACK_ZONE_LABEL: Record<PullbackZone, string> = {
+  exceeded: "超阈值",
+  approaching: "近阈值",
+  pullback: "回调中",
+  "near-peak": "近前高",
+};
 export const pct = (v: number | null | undefined, signed = false) =>
   v == null ? "—" : `${signed && v > 0 ? "+" : ""}${(v * 100).toFixed(2)}%`;
+const fmtDepth = (v: number) => `-${(v * 100).toFixed(1)}%`;
+const fmtPrice = (v: number, country: string, kind: string) =>
+  v.toFixed(country === "CN" && kind === "etf" ? 3 : 2);
 export default function App() {
   const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS),
-    [sort, setSort] = useState<Period | "cashYield" | "dailyChange">("1y"),
+    [sort, setSort] = useState<SortKey>("1y"),
     [direction, setDirection] = useState<"asc" | "desc">("desc"),
     [mode, setMode] = useState<Mode>("price");
   const updateFilter = <K extends keyof Filters>(key: K, value: Filters[K]) =>
@@ -133,6 +143,9 @@ export default function App() {
     mode,
     direction,
   );
+  const triggeredCount = rows.filter(
+    (i) => (i.pullbackMonitor?.score ?? 0) >= 80,
+  ).length;
   return (
     <div className="app-shell">
       <header className="topbar">
@@ -439,14 +452,24 @@ export default function App() {
                   >
                     重置筛选
                   </button>
+                  <button
+                    className={`pullback-quick-btn${sort === "pullbackScore" ? " active" : ""}`}
+                    onClick={() => {
+                      setSort("pullbackScore");
+                      setDirection("desc");
+                    }}
+                  >
+                    回调监测排序 · {triggeredCount} 项达阈值
+                  </button>
                   <div className="sort-controls">
                     <label>
                       排序周期{" "}
                       <select
                         aria-label="Ranking period"
                         value={sort}
-                        onChange={(e) => setSort(e.target.value as typeof sort)}
+                        onChange={(e) => setSort(e.target.value as SortKey)}
                       >
+                        <option value="pullbackScore">回调监测评分</option>
                         {PERIODS.map((p) => (
                           <option key={p} value={p}>
                             {p.toUpperCase()} 收益
@@ -471,6 +494,14 @@ export default function App() {
                     </button>
                   </div>
                 </div>
+                <details className="pullback-explainer">
+                  <summary>
+                    价格监测阈值说明：全历史回调回测第 75 分位（P75） · 越接近或超过阈值评分越高（80 分＝触达阈值）
+                  </summary>
+                  <p>
+                    逐只回测各资产完整拆并调整日线：从波段高点回落 ≥5% 计入一次回调，直至收复前高或自低点反弹 ≥15% 确认结束（至少需 3 次完整样本）。取历史全部完成回调的<strong>幅度第 75 分位（P75）</strong>与<strong>高点至低点自然日数第 75 分位（P75）</strong>作为该资产阈值。评分结合幅度进度（65%）与时间进度（35%，受幅度约束避免横盘误报）：综合比值达 1.0 时为 <strong>80 分</strong>，超过阈值后继续平滑向 <strong>100 分</strong> 递增，越深越久分越高。
+                  </p>
+                </details>
                 <div
                   className="table-scroll"
                   tabIndex={0}
@@ -494,6 +525,35 @@ export default function App() {
                             }}
                           >
                             单日
+                          </button>
+                        </th>
+                        <th
+                          aria-sort={
+                            sort === "pullbackScore"
+                              ? direction === "desc"
+                                ? "descending"
+                                : "ascending"
+                              : "none"
+                          }
+                          className={`pullback-col${sort === "pullbackScore" ? " active-column" : ""}`}
+                        >
+                          <button
+                            aria-label="Rank pullback score"
+                            onClick={() => {
+                              setSort("pullbackScore");
+                              setDirection(
+                                sort === "pullbackScore" && direction === "desc"
+                                  ? "asc"
+                                  : "desc",
+                              );
+                            }}
+                          >
+                            回调监测
+                            {sort === "pullbackScore"
+                              ? direction === "desc"
+                                ? " ↓"
+                                : " ↑"
+                              : ""}
                           </button>
                         </th>
                         {PERIODS.map((p) => (
@@ -600,6 +660,56 @@ export default function App() {
                           >
                             {pct(i.dailyChange, true)}
                           </td>
+                          <td
+                            className={`pullback-cell${sort === "pullbackScore" ? " active-column" : ""}`}
+                            title={
+                              i.pullbackMonitor
+                                ? `回测 ${i.pullbackMonitor.sampleCount} 次历史完整回调（≥${Math.round(i.pullbackMonitor.rule.minDrop * 100)}%回落触发，收复前高或≥${Math.round(i.pullbackMonitor.rule.reboundConfirm * 100)}%反弹确认）的 P${Math.round(i.pullbackMonitor.rule.quantile * 100)} 阈值：幅度 ${fmtDepth(i.pullbackMonitor.depthThreshold)}（对应参考价 ${fmtPrice(i.pullbackMonitor.targetPrice, i.country, i.kind)} ${i.currency}）、时间 ${i.pullbackMonitor.daysThreshold} 天。当前自 ${i.pullbackMonitor.peakDate} 高点 ${fmtPrice(i.pullbackMonitor.peakPrice, i.country, i.kind)} 回撤 ${fmtDepth(i.pullbackMonitor.currentDepth)} / ${i.pullbackMonitor.currentDays} 天。`
+                                : "历史完整回调样本不足 3 次或拆并基准未知，不估算阈值。"
+                            }
+                          >
+                            {i.pullbackMonitor ? (
+                              <div className="pullback-box">
+                                <div className="pullback-top">
+                                  <strong
+                                    className={`pullback-score ${i.pullbackMonitor.zone}`}
+                                  >
+                                    {i.pullbackMonitor.score.toFixed(1)}
+                                  </strong>
+                                  <span
+                                    className={`pullback-zone ${i.pullbackMonitor.zone}`}
+                                  >
+                                    {PULLBACK_ZONE_LABEL[i.pullbackMonitor.zone]}
+                                  </span>
+                                  <span className="pullback-target">
+                                    阈价{" "}
+                                    {fmtPrice(
+                                      i.pullbackMonitor.targetPrice,
+                                      i.country,
+                                      i.kind,
+                                    )}
+                                  </span>
+                                </div>
+                                <div className="pullback-compare">
+                                  现 {fmtDepth(i.pullbackMonitor.currentDepth)}/
+                                  {i.pullbackMonitor.currentDays}天 · 阈{" "}
+                                  {fmtDepth(i.pullbackMonitor.depthThreshold)}/
+                                  {i.pullbackMonitor.daysThreshold}天
+                                </div>
+                                <small className="pullback-basis">
+                                  回测 {i.pullbackMonitor.sampleCount} 次(≥5%跌)
+                                  P75 · 中位{" "}
+                                  {fmtDepth(i.pullbackMonitor.medianDepth)}/
+                                  {i.pullbackMonitor.medianDays}天 · 峰{" "}
+                                  {i.pullbackMonitor.peakDate}
+                                </small>
+                              </div>
+                            ) : (
+                              <span className="missing">
+                                —<small>样本不足</small>
+                              </span>
+                            )}
+                          </td>
                           {PERIODS.map((p) => (
                             <td
                               key={p}
@@ -651,8 +761,8 @@ export default function App() {
                   )}
                 </div>
                 <div className="table-footnote">
-                  价格涨跌幅已按份额拆并调整，不含现金分红。所有收益为累计值，非年化。—
-                  表示数据不可用，不是零。点击代码查看来源和分红；左右滑动查看全部周期。
+                  价格涨跌幅已按份额拆并调整，不含现金分红。所有收益为累计值，非年化。回调监测基于各资产完整历史回调样本的第 75 分位（P75）幅度与自然日数阈值，80 分表示触达历史阈值、超过阈值继续向 100 分递增，仅供研究观察。—
+                  表示数据不可用，不是零。点击代码查看来源、近期历史回调样本和分红；左右滑动查看全部周期。
                 </div>
               </section>
               <Methodology source={market.methodology} />

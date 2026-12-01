@@ -1,8 +1,47 @@
-import { PERIODS, type Instrument, type History, type Market } from "../types";
+import {
+  PERIODS,
+  type Instrument,
+  type History,
+  type Market,
+  type PullbackMonitor,
+} from "../types";
+export const pullbackMonitor = (
+  overrides: Partial<PullbackMonitor> = {},
+): PullbackMonitor => ({
+  score: 82.4,
+  zone: "exceeded",
+  currentDepth: 0.18,
+  currentDays: 65,
+  peakDate: "2024-10-30",
+  peakPrice: 146.34,
+  targetPrice: 122.93,
+  depthThreshold: 0.16,
+  daysThreshold: 60,
+  medianDepth: 0.105,
+  medianDays: 32,
+  maxDepth: 0.34,
+  maxDays: 140,
+  depthRatio: 1.125,
+  timeRatio: 1.0833,
+  combinedRatio: 1.1104,
+  sampleCount: 42,
+  rule: { minDrop: 0.05, reboundConfirm: 0.15, quantile: 0.75 },
+  recentEpisodes: [
+    {
+      peakDate: "2024-03-01",
+      troughDate: "2024-04-15",
+      confirmDate: "2024-05-20",
+      depth: 0.12,
+      days: 45,
+    },
+  ],
+  ...overrides,
+});
 export const instrument = (
   id = "AAA",
   country: Instrument["country"] = "US",
   cashYield: number | null = 0.03,
+  monitor: PullbackMonitor | null = pullbackMonitor(),
 ): Instrument => ({
   id,
   symbol: id,
@@ -30,6 +69,7 @@ export const instrument = (
       PERIODS.map((p) => [p, 0.3]),
     ) as Instrument["returns"]["total"],
   },
+  pullbackMonitor: monitor,
 });
 export const history = (id = "AAA", end = 120): History => ({
   id,

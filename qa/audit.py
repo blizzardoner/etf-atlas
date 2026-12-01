@@ -315,5 +315,52 @@ for item in items:
         cutoff = date(y, m + 1, min(last.day, calendar.monthrange(y, m + 1)[1]))
         amount = sum(d['amount'] for d in history['dividends'] if cutoff < date.fromisoformat(d['date']) <= last)
         assert math.isclose(item['cashYield'], amount / item['close'], rel_tol=1e-5, abs_tol=1e-6), item['id']
+    # Independent pullback monitor verification from raw history bars
+    pm = item.get('pullbackMonitor')
+    if pm is not None:
+        d_objs = [date.fromisoformat(b['date']) for b in bars]
+        cs = [b['close'] for b in bars]
+        st = 'up'
+        pp, pd0 = cs[0], d_objs[0]
+        tp, td0 = cs[0], d_objs[0]
+        eps = []
+        for d_i, p_i in zip(d_objs, cs):
+            if st == 'up':
+                if p_i >= pp:
+                    pp, pd0 = p_i, d_i
+                elif 1.0 - p_i / pp >= 0.05:
+                    st = 'down'
+                    tp, td0 = p_i, d_i
+            else:
+                if p_i <= tp:
+                    tp, td0 = p_i, d_i
+                elif p_i >= pp or p_i / tp - 1.0 >= 0.15:
+                    eps.append({'depth': round(1.0 - tp / pp, 6), 'days': max(1, (td0 - pd0).days), 'peakDate': pd0.isoformat(), 'troughDate': td0.isoformat(), 'confirmDate': d_i.isoformat()})
+                    st = 'up'
+                    pp, pd0 = p_i, d_i
+        assert len(eps) == pm['sampleCount'] >= 3, (item['id'], 'pullback sampleCount mismatch')
+        def _q(vals, q):
+            s = sorted(vals)
+            pos = (len(s) - 1) * q
+            lo = int(pos)
+            hi = min(lo + 1, len(s) - 1)
+            return s[lo] * (1.0 - (pos - lo)) + s[hi] * (pos - lo)
+        exp_dt = round(_q([e['depth'] for e in eps], 0.75), 6)
+        exp_tt = max(1, int(round(_q([e['days'] for e in eps], 0.75))))
+        exp_cd = round(max(0.0, 1.0 - cs[-1] / pp), 6)
+        exp_ct = (d_objs[-1] - pd0).days if exp_cd > 0 else 0
+        assert math.isclose(pm['depthThreshold'], exp_dt, rel_tol=1e-6, abs_tol=1e-6), (item['id'], 'pullback depthThreshold')
+        assert pm['daysThreshold'] == exp_tt, (item['id'], 'pullback daysThreshold')
+        assert math.isclose(pm['currentDepth'], exp_cd, rel_tol=1e-6, abs_tol=1e-6), (item['id'], 'pullback currentDepth')
+        assert pm['currentDays'] == exp_ct and pm['peakDate'] == pd0.isoformat(), (item['id'], 'pullback currentDays/peakDate')
+        if exp_cd <= 0 or exp_dt <= 0:
+            exp_score = 0.0
+        else:
+            dr = (1.0 - cs[-1] / pp) / exp_dt
+            tr = exp_ct / exp_tt
+            cr = 0.65 * dr + 0.35 * min(tr, dr * 1.25)
+            exp_score = round(cr * 80.0 if cr <= 1.0 else 80.0 + 20.0 * (1.0 - math.exp(-(cr - 1.0))), 1)
+        assert math.isclose(pm['score'], exp_score, abs_tol=1e-6), (item['id'], 'pullback score mismatch', pm['score'], exp_score)
+        assert pm['recentEpisodes'] == eps[-3:], (item['id'], 'pullback recentEpisodes mismatch')
     rows.append({'id': item['id'], 'symbol': item['symbol'], 'country': item['country'], 'kind': item['kind'], 'bars':len(bars), 'first':dates[0], 'last':dates[-1], 'dividends':len(history['dividends']) if history['dividends'] is not None else None, 'coverage':history['coverage'], 'status':item['status']})
 print(json.dumps({'audit':'PASS','auditMode':'portable-recovery-witness' if args.portable_recovery else 'strict-local-raw','rawBytesVerified':not args.portable_recovery,'verificationBoundary':'Public witnesses and downloaded histories only; unavailable original raw bytes NOT authenticated' if args.portable_recovery else 'Local recovery original bytes hash-verified; full daily values reconciled','generatedAt':market['generatedAt'],'count':len(items),'countries':dict(counts),'dailyBars':sum(r['bars'] for r in rows),'failures':market.get('failures'), 'instruments': rows}, ensure_ascii=False, indent=2))

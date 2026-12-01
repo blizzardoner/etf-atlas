@@ -1,7 +1,41 @@
 export const PERIODS = ["1m", "3m", "6m", "1y", "3y", "5y", "10y"] as const;
 export type Period = (typeof PERIODS)[number];
+export type SortKey = Period | "cashYield" | "dailyChange" | "pullbackScore";
 export type Mode = "price" | "total";
 export type Country = "CN" | "US" | "AU";
+export type PullbackZone = "exceeded" | "approaching" | "pullback" | "near-peak";
+export interface PullbackEpisode {
+  peakDate: string;
+  troughDate: string;
+  confirmDate: string;
+  depth: number;
+  days: number;
+}
+export interface PullbackMonitor {
+  score: number;
+  zone: PullbackZone;
+  currentDepth: number;
+  currentDays: number;
+  peakDate: string;
+  peakPrice: number;
+  targetPrice: number;
+  depthThreshold: number;
+  daysThreshold: number;
+  medianDepth: number;
+  medianDays: number;
+  maxDepth: number;
+  maxDays: number;
+  depthRatio: number;
+  timeRatio: number;
+  combinedRatio: number;
+  sampleCount: number;
+  rule: {
+    minDrop: number;
+    reboundConfirm: number;
+    quantile: number;
+  };
+  recentEpisodes: PullbackEpisode[];
+}
 export interface Instrument {
   id: string;
   symbol: string;
@@ -25,6 +59,7 @@ export interface Instrument {
   dividendStatus: "available" | "unavailable" | "no-distributions";
   frankingRate: number | null;
   returns: Record<Mode, Record<Period, number | null>>;
+  pullbackMonitor?: PullbackMonitor | null;
   error?: string;
 }
 export interface Market {

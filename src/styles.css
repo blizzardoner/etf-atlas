@@ -651,6 +651,163 @@ main {
   color: #c4d8df;
   white-space: nowrap;
 }
+.pullback-quick-btn {
+  font-size: 11px;
+  padding: 8px 12px;
+  border: 1px solid #4d4531;
+  background: #232018;
+  border-radius: 6px;
+  color: var(--gold);
+  white-space: nowrap;
+}
+.pullback-quick-btn:hover,
+.pullback-quick-btn.active {
+  border-color: var(--gold);
+  background: #332c1d;
+  color: #f6d799;
+}
+.pullback-explainer {
+  padding: 4px 27px;
+  border-bottom: 1px solid #1f303b;
+  background: #0b151e;
+  font-size: 11px;
+  color: #8ba3b2;
+}
+.pullback-explainer summary {
+  cursor: pointer;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  color: #b4c8d4;
+  line-height: 1.5;
+}
+.pullback-explainer p {
+  padding: 0 0 14px;
+  line-height: 1.8;
+  color: #89a2b2;
+}
+.pullback-explainer strong {
+  color: var(--gold);
+  font-weight: 500;
+}
+.pullback-col {
+  text-align: left;
+}
+.pullback-cell {
+  text-align: left;
+  min-width: 268px;
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+.pullback-box {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.pullback-top {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.pullback-score {
+  font: 600 14px var(--mono);
+  letter-spacing: -0.3px;
+}
+.pullback-score.exceeded {
+  color: #f5ca78;
+}
+.pullback-score.approaching {
+  color: #48e1d5;
+}
+.pullback-score.pullback {
+  color: #9ec0d8;
+}
+.pullback-score.near-peak {
+  color: #7790a0;
+}
+.pullback-zone {
+  font:
+    9px "DM Sans",
+    "Microsoft YaHei",
+    sans-serif;
+  padding: 2px 6px;
+  border-radius: 4px;
+  border: 1px solid #2b424d;
+  background: #14242f;
+  color: #9bb3c1;
+}
+.pullback-zone.exceeded {
+  border-color: #7a5f2f;
+  background: #3a2e19;
+  color: #f4cc7f;
+}
+.pullback-zone.approaching {
+  border-color: #2b6764;
+  background: #133538;
+  color: #66ece1;
+}
+.pullback-zone.pullback {
+  border-color: #2f4a5d;
+  background: #152837;
+  color: #9bc0da;
+}
+.pullback-zone.near-peak {
+  border-color: #263742;
+  background: #121f29;
+  color: #738c9b;
+}
+.pullback-target {
+  margin-left: auto;
+  font: 10px var(--mono);
+  color: #88a2b2;
+}
+.pullback-compare {
+  font: 11px var(--mono);
+  color: #cddde6;
+}
+.pullback-basis {
+  font:
+    9px "DM Sans",
+    "Microsoft YaHei",
+    sans-serif;
+  color: #708a9a;
+}
+.pullback-detail-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px 14px;
+  padding: 10px 0 16px;
+}
+.pullback-detail-grid > div {
+  min-width: 0;
+  padding: 12px 13px;
+  border: 1px solid #233642;
+  border-radius: 8px;
+  background: #0d1721;
+}
+.pullback-detail-grid span {
+  font-size: 10px;
+  color: #8ba4b2;
+}
+.pullback-detail-grid strong {
+  display: block;
+  font: 500 18px var(--mono);
+  margin: 6px 0 4px;
+  color: #e2ecef;
+}
+.pullback-detail-grid strong small {
+  display: inline;
+  font-size: 11px;
+  color: #738d9c;
+}
+.pullback-detail-grid small {
+  font-size: 9px;
+  color: #6f8a9a;
+  line-height: 1.5;
+}
+.pullback-episodes-table {
+  margin-top: 10px;
+}
 .count-pill {
   font: 10px var(--mono);
   padding: 5px 8px;
@@ -1161,11 +1318,14 @@ footer {
   overflow: auto;
   scrollbar-width: thin;
 }
-.dividend-table {
+.dividend-table,
+.pullback-episodes-table {
   font-size: 11px;
 }
 .dividend-table td,
-.dividend-table th {
+.dividend-table th,
+.pullback-episodes-table td,
+.pullback-episodes-table th {
   position: static !important;
   min-width: 0 !important;
   border-right: 0 !important;
@@ -1175,7 +1335,9 @@ footer {
   padding: 8px 12px;
 }
 .dividend-table td:first-child,
-.dividend-table th:first-child {
+.dividend-table th:first-child,
+.pullback-episodes-table td:first-child,
+.pullback-episodes-table th:first-child {
   text-align: left;
 }
 .dividend-table td a {
@@ -1517,6 +1679,17 @@ footer {
     padding: 9px 15px;
     gap: 4px 8px;
   }
+  .pullback-quick-btn {
+    width: 100%;
+    text-align: center;
+  }
+  .pullback-explainer {
+    padding: 4px 15px;
+    font-size: 10px;
+  }
+  .pullback-cell {
+    min-width: 235px;
+  }
   .ranking-bar .text-button {
     margin-left: auto;
   }
@@ -1652,7 +1825,9 @@ footer {
     margin: 0 0 18px;
   }
   .dividend-table td,
-  .dividend-table th {
+  .dividend-table th,
+  .pullback-episodes-table td,
+  .pullback-episodes-table th {
     max-width: none !important;
     min-width: 0 !important;
   }

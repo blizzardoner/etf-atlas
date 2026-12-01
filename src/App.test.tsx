@@ -5,7 +5,7 @@ import App from "./App";
 vi.mock("./PerformanceChart", () => ({
   default: () => <div data-testid="chart" />,
 }));
-import { market, instrument, history } from "./test/fixtures";
+import { market, instrument, history, pullbackMonitor } from "./test/fixtures";
 it("explains calendar quote expiry separately from the old snapshot warning", async () => {
   const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2025-01-12T12:00:00Z"));
   const quote = { ...instrument(), expectedLastDate: "2025-01-03", freshUntil: "2025-01-15T21:05:00Z", calendar: "XNYS" };
@@ -272,4 +272,74 @@ it("has a real missing-data screen and retries into the market ranking without l
   expect(screen.getByText("BBB fund")).toBeInTheDocument();
   expect(fetch).toHaveBeenCalledTimes(2);
   expect(screen.getByText(/勾选资产，开启历史对比/)).toBeInTheDocument();
+});
+it("displays pullback monitor scores with threshold derivation in the table, sorts by score, and shows episodes in details", async () => {
+  const hot = instrument(
+    "HOT",
+    "US",
+    0.02,
+    pullbackMonitor({
+      score: 91.5,
+      zone: "exceeded",
+      currentDepth: 0.24,
+      currentDays: 72,
+      depthThreshold: 0.16,
+      daysThreshold: 55,
+      medianDepth: 0.10,
+      medianDays: 28,
+      peakDate: "2024-10-20",
+      sampleCount: 64,
+    }),
+  );
+  const mild = instrument(
+    "MILD",
+    "AU",
+    0.04,
+    pullbackMonitor({
+      score: 32.0,
+      zone: "pullback",
+      currentDepth: 0.06,
+      currentDays: 18,
+      depthThreshold: 0.14,
+      daysThreshold: 80,
+      medianDepth: 0.09,
+      medianDays: 42,
+      peakDate: "2024-12-16",
+      sampleCount: 18,
+    }),
+  );
+  const none = instrument("NONE", "CN", null, null);
+  vi.mocked(fetch).mockImplementation(
+    async (url) =>
+      ({
+        ok: true,
+        json: async () =>
+          String(url).includes("market.json")
+            ? market([mild, none, hot])
+            : history("HOT"),
+      }) as Response,
+  );
+  render(<App />);
+  await screen.findByRole("button", { name: "Details HOT" });
+  expect(screen.getByText("91.5")).toBeInTheDocument();
+  expect(screen.getByText(/回测 64 次/)).toHaveTextContent(
+    "P75 · 中位 -10.0%/28天 · 峰 2024-10-20",
+  );
+  await userEvent.click(
+    screen.getByRole("button", { name: "Rank pullback score" }),
+  );
+  expect(
+    screen.getAllByRole("button", { name: /Details / }).map((b) => b.getAttribute("aria-label")),
+  ).toEqual(["Details HOT", "Details MILD", "Details NONE"]);
+  await userEvent.click(
+    screen.getByRole("button", { name: "Rank pullback score" }),
+  );
+  expect(
+    screen.getAllByRole("button", { name: /Details / }).map((b) => b.getAttribute("aria-label")),
+  ).toEqual(["Details MILD", "Details HOT", "Details NONE"]);
+  await userEvent.click(screen.getByRole("button", { name: "Details HOT" }));
+  const dialog = await screen.findByRole("dialog");
+  expect(dialog).toHaveTextContent("历史回调回测与价格监测");
+  expect(dialog).toHaveTextContent("2024-03-01");
+  expect(dialog).toHaveTextContent("2024-04-15");
 });

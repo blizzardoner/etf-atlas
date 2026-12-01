@@ -1,15 +1,17 @@
-import type { Mode, Period, Instrument, Filters } from "./types";
+import type { Mode, Period, SortKey, Instrument, Filters } from "./types";
 export function filterAndRank(
   items: Instrument[],
   f: Filters,
-  sort: Period | "cashYield" | "dailyChange",
+  sort: SortKey,
   mode: Mode,
   direction: "asc" | "desc",
 ): Instrument[] {
   const value = (i: Instrument) =>
     sort === "cashYield" || sort === "dailyChange"
       ? i[sort]
-      : i.returns[mode][sort];
+      : sort === "pullbackScore"
+        ? (i.pullbackMonitor?.score ?? null)
+        : i.returns[mode][sort];
   return items
     .filter((i) => {
       const term = f.search.trim().toLocaleLowerCase();

@@ -1,9 +1,18 @@
 import { useEffect, useRef } from "react";
 import { Download, ExternalLink, RefreshCw, X } from "lucide-react";
-import type { History, Instrument } from "./types";
+import type { History, Instrument, PullbackZone } from "./types";
 import { downloadHistory, safeSource } from "./downloads";
 const pct = (v: number | null) =>
   v === null ? "未知" : `${(v * 100).toFixed(2)}%`;
+const fmtDepth = (v: number) => `-${(v * 100).toFixed(1)}%`;
+const fmtPrice = (v: number, item: Instrument) =>
+  v.toFixed(item.country === "CN" && item.kind === "etf" ? 3 : 2);
+const ZONE_LABEL: Record<PullbackZone, string> = {
+  exceeded: "已达/超阈值",
+  approaching: "接近阈值",
+  pullback: "回调观察中",
+  "near-peak": "接近前高",
+};
 export default function DetailsPanel({
   item,
   history,
@@ -142,6 +151,111 @@ export default function DetailsPanel({
             {item.error}
           </p>
         )}
+        <section className="detail-section">
+          <div className="detail-section-head">
+            <h3>历史回调回测与价格监测</h3>
+            <span>P75 历史回调阈值</span>
+          </div>
+          {item.pullbackMonitor ? (
+            <>
+              <div className="pullback-detail-grid">
+                <div>
+                  <span>监测评分</span>
+                  <strong className={`pullback-score ${item.pullbackMonitor.zone}`}>
+                    {item.pullbackMonitor.score.toFixed(1)}
+                    <small> / 100</small>
+                  </strong>
+                  <small>{ZONE_LABEL[item.pullbackMonitor.zone]}</small>
+                </div>
+                <div>
+                  <span>当前回调</span>
+                  <strong>
+                    {fmtDepth(item.pullbackMonitor.currentDepth)}
+                  </strong>
+                  <small>
+                    已回调 {item.pullbackMonitor.currentDays} 天 · 峰{" "}
+                    {item.pullbackMonitor.peakDate}
+                  </small>
+                </div>
+                <div>
+                  <span>历史 P75 阈值</span>
+                  <strong>
+                    {fmtDepth(item.pullbackMonitor.depthThreshold)}
+                  </strong>
+                  <small>
+                    时间阈值 {item.pullbackMonitor.daysThreshold} 天 · 样本{" "}
+                    {item.pullbackMonitor.sampleCount} 次
+                  </small>
+                </div>
+                <div>
+                  <span>阈值参考价</span>
+                  <strong>
+                    {fmtPrice(item.pullbackMonitor.targetPrice, item)}
+                  </strong>
+                  <small>
+                    前高 {fmtPrice(item.pullbackMonitor.peakPrice, item)}{" "}
+                    {item.currency}
+                  </small>
+                </div>
+              </div>
+              <p>
+                回测规则：全历史拆并调整日线中，自波段高点回落 ≥
+                {Math.round(item.pullbackMonitor.rule.minDrop * 100)}%
+                记入回调，直至收复前高或自低点反弹 ≥
+                {Math.round(item.pullbackMonitor.rule.reboundConfirm * 100)}%
+                确认结束。共得到 {item.pullbackMonitor.sampleCount}{" "}
+                次完整回调：中位数（P50）为{" "}
+                {fmtDepth(item.pullbackMonitor.medianDepth)} /{" "}
+                {item.pullbackMonitor.medianDays} 天，第 75 分位（P75）为{" "}
+                {fmtDepth(item.pullbackMonitor.depthThreshold)} /{" "}
+                {item.pullbackMonitor.daysThreshold} 天，历史最大为{" "}
+                {fmtDepth(item.pullbackMonitor.maxDepth)} /{" "}
+                {item.pullbackMonitor.maxDays} 天。
+              </p>
+              <p>
+                评分推导：幅度比 {item.pullbackMonitor.depthRatio.toFixed(2)} ×
+                65% + 受幅度约束时间比（原始{" "}
+                {item.pullbackMonitor.timeRatio.toFixed(2)}）× 35% = 综合比{" "}
+                {item.pullbackMonitor.combinedRatio.toFixed(2)} →{" "}
+                {item.pullbackMonitor.score.toFixed(1)} 分（1.0 为 80
+                分，超阈值后向 100 分递增）。
+              </p>
+              {!!item.pullbackMonitor.recentEpisodes.length && (
+                <div className="dividend-scroll">
+                  <table className="pullback-episodes-table">
+                    <thead>
+                      <tr>
+                        <th>近期回调区间</th>
+                        <th>幅度</th>
+                        <th>天数</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {[...item.pullbackMonitor.recentEpisodes]
+                        .reverse()
+                        .map((ep, idx) => (
+                          <tr key={`${ep.peakDate}-${ep.troughDate}-${idx}`}>
+                            <td>
+                              {ep.peakDate} → {ep.troughDate}
+                            </td>
+                            <td className="negative">{fmtDepth(ep.depth)}</td>
+                            <td>{ep.days}天</td>
+                          </tr>
+                        ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="unknown-box">
+              历史回调样本不足
+              <p>
+                至少需要 3 次已确认的历史回调（≥5%回落）且份额拆并基准可验证，才计算历史阈值与评分。
+              </p>
+            </div>
+          )}
+        </section>
         <section className="detail-section">
           <h3>来源与口径</h3>
           <a
