@@ -70,6 +70,51 @@ it("filters markets and known dividend ranges then ranks all seven periods both 
     ).map((i) => i.id),
   ).toEqual(["low"]);
 });
+it("ranks by pullback monitor score both ways with missing monitors last", () => {
+  const withScore = (id: string, score: number | null): Instrument => ({
+    ...item(id, 0.03, 0.1),
+    pullbackMonitor:
+      score === null
+        ? null
+        : ({
+            score,
+            zone: score >= 80 ? "exceeded" : "pullback",
+            currentDepth: 0.1,
+            currentDays: 30,
+            peakDate: "2025-01-01",
+            peakPrice: 100,
+            targetPrice: 85,
+            depthThreshold: 0.15,
+            daysThreshold: 45,
+            medianDepth: 0.1,
+            medianDays: 25,
+            maxDepth: 0.3,
+            maxDays: 100,
+            depthRatio: 0.67,
+            timeRatio: 0.67,
+            combinedRatio: 0.67,
+            sampleCount: 20,
+            rule: { minDrop: 0.05, reboundConfirm: 0.15, quantile: 0.75 },
+            recentEpisodes: [],
+          } as Instrument["pullbackMonitor"]),
+  });
+  const items = [
+    withScore("none", null),
+    withScore("mid", 55.2),
+    withScore("hot", 91.4),
+    withScore("cool", 12.0),
+  ];
+  expect(
+    filterAndRank(items, filters, "pullbackScore", "price", "desc").map(
+      (i) => i.id,
+    ),
+  ).toEqual(["hot", "mid", "cool", "none"]);
+  expect(
+    filterAndRank(items, filters, "pullbackScore", "price", "asc").map(
+      (i) => i.id,
+    ),
+  ).toEqual(["cool", "mid", "hot", "none"]);
+});
 const history = (id: string, dates: string[], values: number[]) => ({
   id,
   bars: dates.map((date, i) => ({

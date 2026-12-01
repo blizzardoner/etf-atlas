@@ -97,6 +97,65 @@ async function json(path: string, signal?: AbortSignal): Promise<unknown> {
     return { ...value, offlineCached: true };
   return value;
 }
+function validPullbackMonitor(m: unknown): boolean {
+  if (m === undefined || m === null) return true;
+  if (!record(m)) return false;
+  const finite = (v: unknown) => typeof v === "number" && Number.isFinite(v);
+  if (
+    !finite(m.score) ||
+    (m.score as number) < 0 ||
+    (m.score as number) > 100 ||
+    !["exceeded", "approaching", "pullback", "near-peak"].includes(
+      m.zone as string,
+    ) ||
+    !finite(m.currentDepth) ||
+    (m.currentDepth as number) < 0 ||
+    !Number.isInteger(m.currentDays) ||
+    (m.currentDays as number) < 0 ||
+    !date(m.peakDate) ||
+    !finite(m.peakPrice) ||
+    (m.peakPrice as number) <= 0 ||
+    !finite(m.targetPrice) ||
+    (m.targetPrice as number) <= 0 ||
+    !finite(m.depthThreshold) ||
+    (m.depthThreshold as number) <= 0 ||
+    !Number.isInteger(m.daysThreshold) ||
+    (m.daysThreshold as number) < 1 ||
+    !finite(m.medianDepth) ||
+    (m.medianDepth as number) <= 0 ||
+    !Number.isInteger(m.medianDays) ||
+    (m.medianDays as number) < 1 ||
+    !finite(m.maxDepth) ||
+    (m.maxDepth as number) <= 0 ||
+    !Number.isInteger(m.maxDays) ||
+    (m.maxDays as number) < 1 ||
+    !finite(m.depthRatio) ||
+    (m.depthRatio as number) < 0 ||
+    !finite(m.timeRatio) ||
+    (m.timeRatio as number) < 0 ||
+    !finite(m.combinedRatio) ||
+    (m.combinedRatio as number) < 0 ||
+    !Number.isInteger(m.sampleCount) ||
+    (m.sampleCount as number) < 3 ||
+    !record(m.rule) ||
+    !finite(m.rule.minDrop) ||
+    !finite(m.rule.reboundConfirm) ||
+    !finite(m.rule.quantile) ||
+    !Array.isArray(m.recentEpisodes)
+  )
+    return false;
+  return m.recentEpisodes.every(
+    (ep) =>
+      record(ep) &&
+      date(ep.peakDate) &&
+      date(ep.troughDate) &&
+      date(ep.confirmDate) &&
+      finite(ep.depth) &&
+      (ep.depth as number) > 0 &&
+      Number.isInteger(ep.days) &&
+      (ep.days as number) >= 1,
+  );
+}
 function validInstrument(i: unknown): i is Instrument {
   if (
     !record(i) ||
@@ -133,7 +192,8 @@ function validInstrument(i: unknown): i is Instrument {
     !date(i.firstDate) ||
     !date(i.lastDate) ||
     !Number.isInteger(i.count) ||
-    !record(i.returns)
+    !record(i.returns) ||
+    !validPullbackMonitor(i.pullbackMonitor)
   )
     return false;
   return ["price", "total"].every(

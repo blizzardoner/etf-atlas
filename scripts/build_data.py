@@ -215,6 +215,99 @@ def shift_months(date, months):
     month += 1
     return dt.date(year,month,min(date.day,calendar.monthrange(year,month)[1]))
 
+def quantile(values, q):
+    ordered = sorted(values)
+    pos = (len(ordered) - 1) * q
+    lo = int(pos)
+    hi = min(lo + 1, len(ordered) - 1)
+    frac = pos - lo
+    return ordered[lo] * (1.0 - frac) + ordered[hi] * frac
+
+def compute_pullback_monitor(bars, unverified_actions=False, min_drop=0.05, rebound_confirm=0.15, target_quantile=0.75, min_samples=3):
+    """Backtest completed historical pullback cycles (depth & calendar days) to derive P75 thresholds and score."""
+    if unverified_actions or len(bars) < 2:
+        return None
+    dates = [dt.date.fromisoformat(bar['date']) for bar in bars]
+    closes = [bar['close'] for bar in bars]
+    state = 'up'
+    peak_p, peak_d = closes[0], dates[0]
+    trough_p, trough_d = closes[0], dates[0]
+    episodes = []
+    for d, p in zip(dates, closes):
+        if state == 'up':
+            if p >= peak_p:
+                peak_p, peak_d = p, d
+            elif 1.0 - p / peak_p >= min_drop:
+                state = 'down'
+                trough_p, trough_d = p, d
+        else:
+            if p <= trough_p:
+                trough_p, trough_d = p, d
+            elif p >= peak_p or p / trough_p - 1.0 >= rebound_confirm:
+                episodes.append({
+                    'peakDate': peak_d.isoformat(),
+                    'troughDate': trough_d.isoformat(),
+                    'confirmDate': d.isoformat(),
+                    'depth': round(1.0 - trough_p / peak_p, 6),
+                    'days': max(1, (trough_d - peak_d).days),
+                })
+                state = 'up'
+                peak_p, peak_d = p, d
+    if len(episodes) < min_samples:
+        return None
+    depths = [ep['depth'] for ep in episodes]
+    days_list = [ep['days'] for ep in episodes]
+    depth_threshold = round(quantile(depths, target_quantile), 6)
+    days_threshold = max(1, int(round(quantile(days_list, target_quantile))))
+    median_depth = round(quantile(depths, 0.50), 6)
+    median_days = max(1, int(round(quantile(days_list, 0.50))))
+    max_depth = round(max(depths), 6)
+    max_days = max(days_list)
+    last_close = closes[-1]
+    current_depth = max(0.0, 1.0 - last_close / peak_p)
+    current_days = (dates[-1] - peak_d).days if current_depth > 0 else 0
+    if current_depth <= 0 or depth_threshold <= 0:
+        depth_ratio = 0.0
+        time_ratio = 0.0
+        combined_ratio = 0.0
+        score = 0.0
+    else:
+        depth_ratio = current_depth / depth_threshold
+        time_ratio = current_days / days_threshold
+        effective_time_ratio = min(time_ratio, depth_ratio * 1.25)
+        combined_ratio = 0.65 * depth_ratio + 0.35 * effective_time_ratio
+        if combined_ratio <= 1.0:
+            score = combined_ratio * 80.0
+        else:
+            score = 80.0 + 20.0 * (1.0 - math.exp(-(combined_ratio - 1.0)))
+    score = round(score, 1)
+    zone = 'exceeded' if score >= 80.0 else ('approaching' if score >= 60.0 else ('pullback' if score >= 25.0 else 'near-peak'))
+    return {
+        'score': score,
+        'zone': zone,
+        'currentDepth': round(current_depth, 6),
+        'currentDays': current_days,
+        'peakDate': peak_d.isoformat(),
+        'peakPrice': round(peak_p, 6),
+        'targetPrice': round(peak_p * (1.0 - depth_threshold), 6),
+        'depthThreshold': depth_threshold,
+        'daysThreshold': days_threshold,
+        'medianDepth': median_depth,
+        'medianDays': median_days,
+        'maxDepth': max_depth,
+        'maxDays': max_days,
+        'depthRatio': round(depth_ratio, 4),
+        'timeRatio': round(time_ratio, 4),
+        'combinedRatio': round(combined_ratio, 4),
+        'sampleCount': len(episodes),
+        'rule': {
+            'minDrop': min_drop,
+            'reboundConfirm': rebound_confirm,
+            'quantile': target_quantile,
+        },
+        'recentEpisodes': episodes[-3:],
+    }
+
 def session_freshness(country, now=None):
     """Actual exchange closes plus five minutes; no weekday/age fallback.
 
@@ -280,7 +373,8 @@ def summarize(config, history, now=None):
             'priceComparisonUnavailable':unverified_actions,
             **{key:history[key] for key in ('dividendSourceUrl','splitSourceUrl','dividendError','splitError') if key in history},
             'cashYield':cash,'dividendStatus':'unavailable' if dividends is None else ('available' if dividends else 'no-distributions'),
-            'frankingRate':None,'returns':returns}
+            'frankingRate':None,'returns':returns,
+            'pullbackMonitor':compute_pullback_monitor(bars,unverified_actions)}
 
 def parse_yahoo(payload, instrument_id, url, now=None):
     now = time.time() if now is None else now
@@ -677,7 +771,7 @@ def build(universe, output, client, now=None):
                 item = {**{key:config[key] for key in ('id','symbol','name','country','kind','benchmark','currency')},
                     'sourceUrl':'','historyUrl':f"data/history/{config['id']}.json",'firstDate':'','lastDate':'','count':0,
                     'status':'unavailable','close':None,'dailyChange':None,'cashYield':None,'dividendStatus':'unavailable','frankingRate':None,
-                    'returns':{label:{period:None for period in PERIODS} for label in ('price','total')},'error':error}
+                    'returns':{label:{period:None for period in PERIODS} for label in ('price','total')},'pullbackMonitor':None,'error':error}
             instruments.append(item)
             print(f"FAIL {config['id']}: {error}",flush=True)
     market = {'schemaVersion':1,'generatedAt':iso_time(now),'instruments':instruments,'failures':failures,'methodology':[
@@ -690,6 +784,7 @@ def build(universe, output, client, now=None):
         'CN distributions use Eastmoney fund F10 ex dates and cash per 10 units divided by 10. These events are not used to fabricate total-return or adjusted-close series.',
         'TTM cash yield sums ex-date cash within the full 12 calendar months ending at last completed close; less than one year of history or unavailable events yields null.',
         'Returns use instrument lastDate minus calendar periods; baseline is on/before target within 10 calendar days. Short history returns null.',
+        'Pullback monitor backtests each instrument full split-normalized close history: completed pullback cycles start at >=5% drop from active peak and confirm when price recovers peak or rebounds >=15% from trough (requiring >=3 cycles). Thresholds are the 75th percentile (P75) of historical cycle depth and peak-to-trough calendar days; score = 0..100 from 0.65*depthRatio + 0.35*min(timeRatio, 1.25*depthRatio), mapping 1.0 to 80 and >1.0 smoothly toward 100.',
         'Franking is unknown (null). Historical distributions and benchmark methodology can change; they are not forecasts.',
         'Source failures retain previous validated history, marked stale; strict builds fail on unavailable or stale prices. Coverage means provider-available history, not guaranteed pre-provider backtests.',
         'Eastmoney HTTP is an explicit fallback when HTTPS disconnects; sourceUrl/evidence identifies transport. No credentials are transmitted.'

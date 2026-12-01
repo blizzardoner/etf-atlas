@@ -17,9 +17,14 @@ let browser;
  const country=p.getByLabel('Country',{exact:true}),kind=p.getByLabel('Instrument kind',{exact:true});
  const sort=p.getByLabel('Ranking period',{exact:true});
  const symbols=()=>p.locator('tbody tr input[type=checkbox]').evaluateAll(es=>es.map(e=>e.getAttribute('aria-label').replace(/^Compare /,'')));
- const sortItems=(items,key,mode,direction)=>[...items].sort((a,b)=>{const av=key==='cashYield'?a.cashYield:a.returns[mode][key],bv=key==='cashYield'?b.cashYield:b.returns[mode][key];if(av==null&&bv==null)return a.symbol.localeCompare(b.symbol);if(av==null)return 1;if(bv==null)return -1;return (av-bv)*(direction==='desc'?-1:1)||a.symbol.localeCompare(b.symbol)}).map(i=>i.symbol);
+ const sortItems=(items,key,mode,direction)=>[...items].sort((a,b)=>{const av=key==='cashYield'?a.cashYield:key==='pullbackScore'?(a.pullbackMonitor?.score??null):a.returns[mode][key],bv=key==='cashYield'?b.cashYield:key==='pullbackScore'?(b.pullbackMonitor?.score??null):b.returns[mode][key];if(av==null&&bv==null)return a.symbol.localeCompare(b.symbol);if(av==null)return 1;if(bv==null)return -1;return (av-bv)*(direction==='desc'?-1:1)||a.symbol.localeCompare(b.symbol)}).map(i=>i.symbol);
  for(const c of ['CN','US','AU']){await country.selectOption(c);assert.deepEqual(new Set(await symbols()),new Set(market.instruments.filter(i=>i.country===c).map(i=>i.symbol)));}
  await country.selectOption('all');await kind.selectOption('etf');assert.equal((await symbols()).length,market.instruments.filter(i=>i.kind==='etf').length);await kind.selectOption('all');
+ await sort.selectOption('pullbackScore');
+ if(await p.getByLabel('Sort descending',{exact:true}).count())await p.getByLabel('Sort descending',{exact:true}).click();
+ assert.deepEqual(await symbols(),sortItems(market.instruments,'pullbackScore','price','desc'),'pullbackScore desc');
+ await p.getByLabel('Sort ascending',{exact:true}).click();
+ assert.deepEqual(await symbols(),sortItems(market.instruments,'pullbackScore','price','asc'),'pullbackScore asc');
  const periods=['1m','3m','6m','1y','3y','5y','10y'];
  for(const period of periods){await sort.selectOption(period);if(await p.getByLabel('Sort descending',{exact:true}).count())await p.getByLabel('Sort descending',{exact:true}).click();assert.deepEqual(await symbols(),sortItems(market.instruments,period,'price','desc'),period+' desc');await p.getByLabel('Sort ascending',{exact:true}).click();assert.deepEqual(await symbols(),sortItems(market.instruments,period,'price','asc'),period+' asc');}
  const min=p.getByLabel('Minimum cash yield (%)',{exact:true}),max=p.getByLabel('Maximum cash yield (%)',{exact:true});await min.fill('3');await max.fill('6');await sort.selectOption('cashYield');

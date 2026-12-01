@@ -114,3 +114,39 @@ it("loads only a supported market schema and surfaces HTTP or malformed snapshot
   } as Response);
   await expect(loadMarket()).rejects.toThrow(/schema/i);
 });
+it("validates pullbackMonitor schema when present and rejects malformed thresholds", async () => {
+  const validItem = instrument();
+  const base = {
+    schemaVersion: 1,
+    generatedAt: "2025-01-04T00:00:00Z",
+    instruments: [validItem],
+    failures: [],
+    methodology: [],
+  };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockResolvedValue({ ok: true, json: async () => base }),
+  );
+  expect((await loadMarket()).instruments[0].pullbackMonitor?.score).toBe(82.4);
+  for (const badPatch of [
+    { score: 120 },
+    { zone: "invalid" },
+    { depthThreshold: 0 },
+    { peakDate: "2025-02-30" },
+    { sampleCount: 2 },
+  ]) {
+    vi.mocked(fetch).mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        ...base,
+        instruments: [
+          {
+            ...validItem,
+            pullbackMonitor: { ...validItem.pullbackMonitor!, ...badPatch },
+          },
+        ],
+      }),
+    } as Response);
+    await expect(loadMarket()).rejects.toThrow(/schema/i);
+  }
+});
