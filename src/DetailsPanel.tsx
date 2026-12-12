@@ -1,7 +1,12 @@
 import { useEffect, useRef } from "react";
 import { Download, ExternalLink, RefreshCw, X } from "lucide-react";
 import type { History, Instrument, PullbackZone } from "./types";
-import { downloadHistory, safeSource } from "./downloads";
+import {
+  downloadHistory,
+  quoteProviderLabel,
+  quoteUrl,
+  safeSource,
+} from "./downloads";
 const pct = (v: number | null) =>
   v === null ? "未知" : `${(v * 100).toFixed(2)}%`;
 const fmtDepth = (v: number) => `-${(v * 100).toFixed(1)}%`;
@@ -90,7 +95,16 @@ export default function DetailsPanel({
           </button>
         </div>
         <h2 id="detail-title">
-          {item.symbol}
+          <a
+            className="detail-quote-title"
+            href={quoteUrl(item)}
+            target="_blank"
+            rel="noopener noreferrer"
+            title={`在${quoteProviderLabel(item)}查看 ${item.symbol} 行情`}
+          >
+            {item.symbol}
+            <ExternalLink size={15} />
+          </a>
           <span className={`country-chip ${item.country}`}>{item.country}</span>
         </h2>
         <p className="detail-name">{item.name}</p>
@@ -258,14 +272,24 @@ export default function DetailsPanel({
         </section>
         <section className="detail-section">
           <h3>来源与口径</h3>
-          <a
-            className="source-link"
-            href={safeSource(item.sourceUrl)}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            打开原始价格来源 <ExternalLink size={14} />
-          </a>
+          <div className="detail-links">
+            <a
+              className="source-link"
+              href={quoteUrl(item)}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              在 {quoteProviderLabel(item)} 查看行情 <ExternalLink size={14} />
+            </a>
+            <a
+              className="source-link"
+              href={safeSource(item.sourceUrl)}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              打开原始价格来源 <ExternalLink size={14} />
+            </a>
+          </div>
           {history && (
             <>
               <p>获取时间：{history.retrievedAt}</p>
