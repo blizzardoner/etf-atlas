@@ -277,6 +277,15 @@ for item in items:
         elif evidence.get('provider') == 'Eastmoney':
             assert evidence.get('declaredCount') == evidence['rawCount'], (item['id'], 'declared provider count evidence')
             assert source.hostname == 'push2his.eastmoney.com' and params.get('secid') == [config['secid']] and params.get('klt') == ['101'] and params.get('fqt') == ['0'], (item['id'], 'daily nominal source evidence')
+        elif evidence.get('provider') == 'CSIndex':
+            assert config['kind'] == 'index', (item['id'], 'CSIndex provider is for official CSI indices only')
+            assert evidence.get('indexCode') == config['symbol'], (item['id'], 'CSIndex identity evidence')
+            assert evidence.get('declaredCount') == evidence['rawCount'], (item['id'], 'CSIndex count evidence')
+            assert source.hostname == 'www.csindex.com.cn' and params.get('indexCode') == [config['symbol']], (item['id'], 'CSIndex source evidence')
+        elif evidence.get('provider') == 'Sohu':
+            assert evidence.get('code') == config.get('sohu'), (item['id'], 'Sohu identity evidence')
+            assert evidence.get('declaredCount') == evidence['rawCount'], (item['id'], 'Sohu count evidence')
+            assert source.hostname == 'q.stock.sohu.com' and params.get('code') == [config.get('sohu')], (item['id'], 'Sohu source evidence')
         else:
             assert evidence.get('provider') == 'Tencent', (item['id'], 'provider evidence')
             pages = evidence.get('annualPages', [])
