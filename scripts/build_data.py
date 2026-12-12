@@ -157,7 +157,8 @@ def parse_eastmoney(payload, instrument_id, url, now=None):
 def parse_tencent(payload, symbol, instrument_id, url, now=None):
     if payload.get('code') != 0:
         raise ValueError('Tencent error')
-    rows = payload.get('data',{}).get(symbol,{}).get('day')
+    raw_data = payload.get('data')
+    rows = raw_data.get(symbol,{}).get('day') if isinstance(raw_data, dict) else None
     if rows is None:
         raise ValueError('Tencent missing unadjusted day series')
     return parse_cn_rows(rows,instrument_id,url,now)
@@ -440,7 +441,16 @@ def atomic_json(path, value):
 
 class HTTPClient:
     """Bounded retries, raw evidence cache; failed fetches never masquerade as live."""
-    def __init__(self, cache, retries=2, timeout=25, session=None, max_entries=2000):
+    BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+    HOST_DELAYS = {
+        'push2his.eastmoney.com': 0.65,
+        'fundf10.eastmoney.com': 0.50,
+        'web.ifzq.gtimg.cn': 0.55,
+        'www.csindex.com.cn': 0.30,
+        'q.stock.sohu.com': 0.25,
+    }
+
+    def __init__(self, cache, retries=3, timeout=25, session=None, max_entries=2000):
         import requests
         from pathlib import Path
         self.cache = Path(cache)
@@ -450,7 +460,25 @@ class HTTPClient:
         self.timeout = timeout
         self.session = session or requests.Session()
         self.last_request = 0
-        self.session.headers.update({'User-Agent':'Mozilla/5.0','Accept':'application/json,text/html,*/*'})
+        self.last_host_request = {}
+        self.session.headers.update({'User-Agent':self.BROWSER_UA,'Accept':'application/json,text/html,*/*'})
+
+    def _host_headers(self, url):
+        from urllib.parse import urlparse
+        host = (urlparse(url).hostname or '').lower()
+        if host.endswith('eastmoney.com'):
+            referer = 'https://fundf10.eastmoney.com/' if host.startswith('fundf10.') else 'https://quote.eastmoney.com/'
+            return {'Referer': referer, 'Connection': 'close'}
+        if host == 'www.csindex.com.cn':
+            return {'Referer': 'https://www.csindex.com.cn/'}
+        if host == 'web.ifzq.gtimg.cn':
+            return {'Referer': 'https://gu.qq.com/', 'Connection': 'close'}
+        return None
+
+    def _min_delay(self, url):
+        from urllib.parse import urlparse
+        host = (urlparse(url).hostname or '').lower()
+        return self.HOST_DELAYS.get(host, 0.12)
 
     def cache_key(self,url,params=None):
         import hashlib
@@ -481,13 +509,23 @@ class HTTPClient:
         import json
         import random
         import requests
+        from urllib.parse import urlparse
+        host = (urlparse(url).hostname or '').lower()
+        min_delay = self._min_delay(url)
+        extra_headers = self._host_headers(url)
         error = None
         for attempt in range(self.retries):
-            delay = 0.12 - (time.monotonic()-self.last_request)
+            prev = max(self.last_request, self.last_host_request.get(host, 0))
+            delay = min_delay - (time.monotonic() - prev)
             if delay > 0: time.sleep(delay)
-            self.last_request = time.monotonic()
+            now_mono = time.monotonic()
+            self.last_request = now_mono
+            self.last_host_request[host] = now_mono
             try:
-                response = self.session.get(url,params=params,timeout=self.timeout)
+                if extra_headers:
+                    response = self.session.get(url,params=params,timeout=self.timeout,headers=extra_headers)
+                else:
+                    response = self.session.get(url,params=params,timeout=self.timeout)
                 response.raise_for_status()
                 digest = hashlib.sha256(response.content).hexdigest()
                 key = self.cache_key(url,params)
@@ -502,7 +540,10 @@ class HTTPClient:
                 return response
             except (requests.RequestException,ValueError) as exc:
                 error = exc
-                if attempt+1 < self.retries: time.sleep(0.4*2**attempt+random.random()*0.2)
+                status = getattr(getattr(exc, 'response', None), 'status_code', None)
+                if attempt+1 < self.retries:
+                    base = 2.5 if status in (429, 501, 503) else 0.8
+                    time.sleep(base * (2**attempt) + random.random()*0.4)
         raise ValueError(f'{url}: {error}')
 
     def get_json(self,url,params=None):
@@ -510,6 +551,75 @@ class HTTPClient:
 
     def get_text(self,url):
         return self._get(url).content
+
+
+def fetch_csindex(config, client, now=None):
+    from urllib.parse import urlencode
+    now = time.time() if now is None else now
+    code = config['csindex']
+    start = config.get('expectedFirstDate')
+    if not start:
+        raise ValueError('CSIndex fallback requires expectedFirstDate anchor')
+    local_year = dt.datetime.fromtimestamp(now, ZoneInfo('Asia/Shanghai')).year
+    url = 'https://www.csindex.com.cn/csindex-home/perf/index-perf'
+    params = {'indexCode': code, 'startDate': start.replace('-', ''), 'endDate': f'{local_year}1231'}
+    payload = client.get_json(url, params)
+    if str(payload.get('code')) != '200':
+        raise ValueError(f"CSIndex error: {payload.get('msg')}")
+    raw_rows = payload.get('data')
+    if not isinstance(raw_rows, list) or not raw_rows:
+        raise ValueError('CSIndex returned no data')
+    rows = []
+    for item in raw_rows:
+        if not isinstance(item, dict) or item.get('indexCode') != code:
+            raise ValueError('CSIndex symbol mismatch')
+        raw_date = str(item.get('tradeDate', ''))
+        if len(raw_date) != 8 or not raw_date.isdigit():
+            raise ValueError('CSIndex invalid tradeDate')
+        iso_date = f'{raw_date[:4]}-{raw_date[4:6]}-{raw_date[6:8]}'
+        rows.append([iso_date, item.get('open'), item.get('close'), item.get('high'), item.get('low'), item.get('tradingVol')])
+    source = url + '?' + urlencode(params)
+    history = parse_cn_rows(rows, config['id'], source, now)
+    history['providerEvidence'] = {
+        'provider': 'CSIndex',
+        'indexCode': code,
+        'declaredCount': len(rows),
+        'rawCount': len(rows),
+        'uniqueCompletedCount': len(history['bars']),
+    }
+    return validate_history(history, config)
+
+
+def fetch_sohu(config, client, now=None):
+    from urllib.parse import urlencode
+    now = time.time() if now is None else now
+    code = config['sohu']
+    local_year = dt.datetime.fromtimestamp(now, ZoneInfo('Asia/Shanghai')).year
+    url = 'https://q.stock.sohu.com/hisHq'
+    params = {'code': code, 'start': '19900101', 'end': f'{local_year}1231'}
+    payload = client.get_json(url, params)
+    if not isinstance(payload, list) or not payload or not isinstance(payload[0], dict):
+        raise ValueError('Sohu returned unexpected payload')
+    block = payload[0]
+    if block.get('status') != 0:
+        raise ValueError(f"Sohu error status: {block.get('status')}")
+    if block.get('code') and block.get('code') != code:
+        raise ValueError('Sohu symbol mismatch')
+    hq = block.get('hq')
+    if not isinstance(hq, list) or not hq:
+        raise ValueError('Sohu returned no data')
+    # Sohu columns: [date, open, close, change, changePct, low, high, volume, ...]
+    rows = [[row[0], row[1], row[2], row[6], row[5], row[7]] for row in hq]
+    source = url + '?' + urlencode(params)
+    history = parse_cn_rows(rows, config['id'], source, now)
+    history['providerEvidence'] = {
+        'provider': 'Sohu',
+        'code': code,
+        'declaredCount': len(rows),
+        'rawCount': len(rows),
+        'uniqueCompletedCount': len(history['bars']),
+    }
+    return validate_history(history, config)
 
 
 def fetch_tencent(config, client, now=None):
@@ -521,8 +631,9 @@ def fetch_tencent(config, client, now=None):
         params = {'param':f"{config['tencent']},day,{year}-01-01,{year}-12-31,640,"}
         get = client.get_json_cached if year < dt.datetime.fromtimestamp(now,UTC).year and hasattr(client,'get_json_cached') else client.get_json
         payload = get(url,params)
-        data = payload.get('data',{}).get(config['tencent'],{})
-        if payload.get('code') != 0 or 'day' not in data:
+        raw_data = payload.get('data')
+        data = raw_data.get(config['tencent'],{}) if isinstance(raw_data, dict) else {}
+        if payload.get('code') != 0 or not isinstance(data, dict) or 'day' not in data:
             raise ValueError(f'Tencent missing annual series {year}')
         page = data['day']
         if len(page) >= 640:
@@ -630,10 +741,27 @@ def recover_yahoo_closing(payload, history, config, client, url, now, primary_re
     return recovered
 
 
+def _expected_last_date(country, now):
+    try:
+        return session_freshness(country, now)['expectedLastDate']
+    except ValueError:
+        return None
+
+
+def _pick_fresher(current, candidate):
+    if current is None:
+        return candidate
+    if candidate['bars'][-1]['date'] > current['bars'][-1]['date']:
+        return candidate
+    return current
+
+
 def fetch_history(config, client, now=None):
     from urllib.parse import quote
     now = time.time() if now is None else now
+    expected_last = _expected_last_date(config['country'], now)
     errors = []
+    stale_candidate = None
     if config['provider'] == 'yahoo':
         params = {'period1':-2208988800 if config['kind']=='index' else 0,'period2':int(now),'interval':'1d','events':'div,splits','includeAdjustedClose':'true'}
         hosts = ['query1','query2'] if config['country']=='AU' else ['query2','query1']
@@ -668,9 +796,14 @@ def fetch_history(config, client, now=None):
                 completed = [i for i,s in enumerate(raw_stamps) if timestamp_datetime(s,zone).date() < today or
                     (timestamp_datetime(s,zone).date() == today and now >= end+300)]
                 missing_closes = [i for i in completed if i >= len(raw_quote) or number(raw_quote[i]) is None]
+                missing_set = set(missing_closes)
+                valid_dates = {timestamp_datetime(raw_stamps[i],zone).date() for i in completed if i not in missing_set}
                 raw_fields = result[0]['indicators']['quote'][0]
                 empty_rows = [i for i in missing_closes if all(i >= len(raw_fields.get(k,[])) or raw_fields[k][i] is None for k in ('open','high','low','close','volume'))]
-                if any(i != len(raw_stamps)-1 and i not in empty_rows for i in missing_closes):
+                # Yahoo occasionally emits two rows for the latest ASX session (e.g. 10:00 with
+                # null close and 16:15 with the settled close). Only treat a null close as a
+                # missing historical close when no completed row on that trade date has a close.
+                if any(i != len(raw_stamps)-1 and i not in empty_rows and timestamp_datetime(raw_stamps[i],zone).date() not in valid_dates for i in missing_closes):
                     raise ValueError('Yahoo missing historical close; only latest closing fields recoverable')
                 history['providerEvidence'].update(completedRawCount=len(completed),
                     duplicateCompletedDateCount=len(completed)-len({timestamp_datetime(raw_stamps[i],zone).date() for i in completed}),historicalEmptyRowCount=sum(i != len(raw_stamps)-1 for i in empty_rows),
@@ -678,10 +811,17 @@ def fetch_history(config, client, now=None):
                     excludedIncompleteCount=len(raw_stamps)-len(completed),recoveredCloseCount=0,recoveredAdjustedCloseCount=0)
                 validate_history(history,config,first_trade=first_trade)
                 history = recover_yahoo_closing(payload,history,config,client,url,now,primary_receipt)
-                return validate_history(history,config,first_trade=first_trade)
+                validated = validate_history(history,config,first_trade=first_trade)
+                if expected_last is None or validated['bars'][-1]['date'] == expected_last:
+                    return validated
+                stale_candidate = _pick_fresher(stale_candidate, validated)
+                errors.append(f"Yahoo {host} stale: {validated['bars'][-1]['date']}")
             except (ValueError,KeyError,IndexError,TypeError) as exc:
                 errors.append(str(exc))
+        if stale_candidate is not None:
+            return stale_candidate
     else:
+        history = None
         params = {'secid':config['secid'],'klt':101,'fqt':0,'beg':19900101,'end':20500101,'lmt':100000,
             'fields1':'f1,f2,f3,f4,f5,f6','fields2':'f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61'}
         for scheme in ('https','http'):
@@ -705,23 +845,66 @@ def fetch_history(config, client, now=None):
                     raw = sorted(pages.values())
                     if len(raw) != declared: raise ValueError(f'Eastmoney paginated mismatch {len(raw)}/{declared}')
                 source = url+'?'+__import__('urllib.parse',fromlist=['urlencode']).urlencode(params)
-                history = parse_cn_rows([row.split(',') for row in raw],config['id'],source,now)
-                history['providerEvidence'] = {'provider':'Eastmoney','declaredCount':declared,'rawCount':len(raw),'uniqueCompletedCount':len(history['bars']),'transport':scheme}
-                validate_history(history,config)
-                break
+                cand = parse_cn_rows([row.split(',') for row in raw],config['id'],source,now)
+                cand['providerEvidence'] = {'provider':'Eastmoney','declaredCount':declared,'rawCount':len(raw),'uniqueCompletedCount':len(cand['bars']),'transport':scheme}
+                validate_history(cand,config)
+                if expected_last is None or cand['bars'][-1]['date'] == expected_last:
+                    history = cand
+                    break
+                stale_candidate = _pick_fresher(stale_candidate, cand)
+                errors.append(f"Eastmoney {scheme} stale: {cand['bars'][-1]['date']}")
             except (ValueError,KeyError,IndexError,TypeError) as exc:
                 errors.append(str(exc))
-        else:
-            if config.get('tencent'):
-                history = fetch_tencent(config,client,now)
+        if history is None and config.get('csindex'):
+            try:
+                cand = fetch_csindex(config,client,now)
+                if expected_last is None or cand['bars'][-1]['date'] == expected_last:
+                    history = cand
+                else:
+                    stale_candidate = _pick_fresher(stale_candidate, cand)
+                    errors.append(f"CSIndex stale: {cand['bars'][-1]['date']}")
+            except (ValueError,KeyError,IndexError,TypeError) as exc:
+                errors.append(str(exc))
+        if history is None and config.get('sohu'):
+            try:
+                cand = fetch_sohu(config,client,now)
+                if expected_last is None or cand['bars'][-1]['date'] == expected_last:
+                    history = cand
+                else:
+                    stale_candidate = _pick_fresher(stale_candidate, cand)
+                    errors.append(f"Sohu stale: {cand['bars'][-1]['date']}")
+            except (ValueError,KeyError,IndexError,TypeError) as exc:
+                errors.append(str(exc))
+        if history is None and config.get('tencent'):
+            try:
+                cand = fetch_tencent(config,client,now)
+                if expected_last is None or cand['bars'][-1]['date'] == expected_last:
+                    history = cand
+                else:
+                    stale_candidate = _pick_fresher(stale_candidate, cand)
+                    errors.append(f"Tencent stale: {cand['bars'][-1]['date']}")
+            except (ValueError,KeyError,IndexError,TypeError) as exc:
+                errors.append(str(exc))
+        if history is None:
+            if stale_candidate is not None:
+                history = stale_candidate
             else:
                 raise ValueError('; '.join(errors))
         if config['kind'] == 'etf':
-            try:
-                html = client.get_text(config['dividendUrl'])
-            except (ValueError,KeyError,TypeError) as exc:
-                html = None
-                history['dividendError'] = str(exc)
+            html = None
+            div_url = config['dividendUrl']
+            div_candidates = [div_url]
+            if div_url.startswith('https://'):
+                div_candidates.append('http://' + div_url[len('https://'):])
+            div_errors = []
+            for candidate_url in div_candidates:
+                try:
+                    html = client.get_text(candidate_url)
+                    break
+                except (ValueError,KeyError,TypeError) as exc:
+                    div_errors.append(str(exc))
+            if html is None:
+                history['dividendError'] = '; '.join(div_errors)
             if html is not None:
                 try:
                     history['dividends'] = parse_cn_dividends(html)
@@ -741,45 +924,65 @@ def fetch_history(config, client, now=None):
     raise ValueError('; '.join(errors))
 
 
-def build(universe, output, client, now=None):
+def build(universe, output, client, now=None, retry_passes=None, retry_delay=12.0):
     import json
     from pathlib import Path
     now = time.time() if now is None else now
     output = Path(output)
-    instruments,failures = [],[]
-    for config in universe:
-        path = output/'history'/f"{config['id']}.json"
-        try:
-            history = fetch_history(config,client,now)
-            item = summarize(config,history,now)
-            if history.get('priceComparisonUnavailable'):
-                raise ValueError('Unverified split evidence: price comparisons unavailable')
-            if item['status'] != 'fresh':
-                raise ValueError(f"Latest completed close is stale: {item['lastDate']}")
-            atomic_json(path,history)
-            instruments.append(item)
-            print(f"OK {item['id']} {item['count']} {item['firstDate']}..{item['lastDate']} div={item['dividendStatus']} yield={item['cashYield']}",flush=True)
-        except Exception as exc:
-            error = str(exc)
-            failures.append({'id':config['id'],'error':error})
+    if retry_passes is None:
+        retry_passes = 1 if isinstance(HTTPClient, type) and isinstance(client, HTTPClient) else 0
+    results = {}
+    errors_by_id = {}
+    pending = list(universe)
+    for attempt in range(retry_passes + 1):
+        if attempt > 0:
+            if retry_delay > 0:
+                time.sleep(retry_delay)
+            print(f"RETRY pass {attempt} for {len(pending)} failed instruments", flush=True)
+        next_pending = []
+        for config in pending:
+            path = output/'history'/f"{config['id']}.json"
             try:
-                old = json.loads(path.read_text(encoding='utf-8'))
-                validate_history(old,config)
-                item = summarize(config,old,now)
-                item.update(status='stale',error=error)
-            except (OSError,ValueError,KeyError,TypeError):
-                item = {**{key:config[key] for key in ('id','symbol','name','country','kind','benchmark','currency')},
-                    'sourceUrl':'','historyUrl':f"data/history/{config['id']}.json",'firstDate':'','lastDate':'','count':0,
-                    'status':'unavailable','close':None,'dailyChange':None,'cashYield':None,'dividendStatus':'unavailable','frankingRate':None,
-                    'returns':{label:{period:None for period in PERIODS} for label in ('price','total')},'pullbackMonitor':None,'error':error}
-            instruments.append(item)
-            print(f"FAIL {config['id']}: {error}",flush=True)
+                history = fetch_history(config,client,now)
+                item = summarize(config,history,now)
+                if history.get('priceComparisonUnavailable'):
+                    raise ValueError('Unverified split evidence: price comparisons unavailable')
+                if item['status'] != 'fresh':
+                    raise ValueError(f"Latest completed close is stale: {item['lastDate']}")
+                atomic_json(path,history)
+                results[config['id']] = item
+                errors_by_id.pop(config['id'], None)
+                print(f"OK {item['id']} {item['count']} {item['firstDate']}..{item['lastDate']} div={item['dividendStatus']} yield={item['cashYield']}",flush=True)
+            except Exception as exc:
+                error = str(exc)
+                errors_by_id[config['id']] = error
+                next_pending.append(config)
+                if attempt == retry_passes:
+                    try:
+                        old = json.loads(path.read_text(encoding='utf-8'))
+                        validate_history(old,config)
+                        item = summarize(config,old,now)
+                        item.update(status='stale',error=error)
+                    except (OSError,ValueError,KeyError,TypeError):
+                        item = {**{key:config[key] for key in ('id','symbol','name','country','kind','benchmark','currency')},
+                            'sourceUrl':'','historyUrl':f"data/history/{config['id']}.json",'firstDate':'','lastDate':'','count':0,
+                            'status':'unavailable','close':None,'dailyChange':None,'cashYield':None,'dividendStatus':'unavailable','frankingRate':None,
+                            'returns':{label:{period:None for period in PERIODS} for label in ('price','total')},'pullbackMonitor':None,'error':error}
+                    results[config['id']] = item
+                    print(f"FAIL {config['id']}: {error}",flush=True)
+                else:
+                    print(f"WARN {config['id']} (will retry): {error}",flush=True)
+        pending = next_pending
+        if not pending:
+            break
+    instruments = [results[config['id']] for config in universe]
+    failures = [{'id': config['id'], 'error': errors_by_id[config['id']]} for config in universe if config['id'] in errors_by_id]
     market = {'schemaVersion':1,'generatedAt':iso_time(now),'instruments':instruments,'failures':failures,'methodology':[
         'Full available daily provider histories, not a rolling 10-year or weekly max-range sample. All ratios are fractions, not percentages.',
         'Yahoo ETFs use period1=0; price indices use 1900 negative epoch to include pre-1970 history; interval=1d. Daily exchange-local dates are deduplicated; open sessions are excluded with a 5-minute closing buffer.',
         'Yahoo price close is provider split-normalized, not historical nominal before a split; provider adjusted close includes distributions when available.',
         'Price indices are independent index histories. Their adjustedClose and total returns are unavailable: price-index adjclose is not dividend reinvestment.',
-        'CN Eastmoney daily histories reconcile dktotal; capped results use annual pagination. Tencent fallback paginates each calendar year, never latest 640 only.',
+        'CN Eastmoney daily histories reconcile dktotal; capped results use annual pagination. CSI indices fall back to official CSIndex daily series; ETFs and ChiNext fall back to Sohu full-history or Tencent annual pagination, never latest 640 only.',
         'CN prices are split-normalized to current share units from F10 folds; rawClose/raw OHLC retain nominal trading prices. Effective sessions match observed price discontinuities; unavailable split evidence suppresses price comparisons.',
         'CN distributions use Eastmoney fund F10 ex dates and cash per 10 units divided by 10. These events are not used to fabricate total-return or adjusted-close series.',
         'TTM cash yield sums ex-date cash within the full 12 calendar months ending at last completed close; less than one year of history or unavailable events yields null.',

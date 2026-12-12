@@ -10,6 +10,7 @@
       "benchmark": "中证红利",
       "currency": "CNY",
       "secid": "1.515180",
+      "sohu": "cn_515180",
       "tencent": "sh515180",
       "provider": "eastmoney",
       "dividendUrl": "https://fundf10.eastmoney.com/fhsp_515180.html"
@@ -23,6 +24,7 @@
       "benchmark": "中证红利",
       "currency": "CNY",
       "secid": "1.000922",
+      "csindex": "000922",
       "tencent": "sh000922",
       "provider": "eastmoney",
       "expectedFirstDate": "2008-08-04"
@@ -36,6 +38,7 @@
       "benchmark": "中证红利低波动",
       "currency": "CNY",
       "secid": "1.512890",
+      "sohu": "cn_512890",
       "tencent": "sh512890",
       "provider": "eastmoney",
       "dividendUrl": "https://fundf10.eastmoney.com/fhsp_512890.html"
@@ -49,7 +52,7 @@
       "benchmark": "中证红利低波动",
       "currency": "CNY",
       "secid": "2.H30269",
-      "tencent": "shH30269",
+      "csindex": "H30269",
       "provider": "eastmoney",
       "expectedFirstDate": "2013-12-19"
     },
@@ -62,6 +65,7 @@
       "benchmark": "中证红利低波动100",
       "currency": "CNY",
       "secid": "0.159549",
+      "sohu": "cn_159549",
       "tencent": "sz159549",
       "provider": "eastmoney",
       "dividendUrl": "https://fundf10.eastmoney.com/fhsp_159549.html"
@@ -75,7 +79,7 @@
       "benchmark": "中证红利低波动100",
       "currency": "CNY",
       "secid": "2.930955",
-      "tencent": "sh930955",
+      "csindex": "930955",
       "provider": "eastmoney",
       "expectedFirstDate": "2020-02-10"
     },
@@ -88,6 +92,7 @@
       "benchmark": "沪深300",
       "currency": "CNY",
       "secid": "1.510300",
+      "sohu": "cn_510300",
       "tencent": "sh510300",
       "provider": "eastmoney",
       "dividendUrl": "https://fundf10.eastmoney.com/fhsp_510300.html"
@@ -101,6 +106,7 @@
       "benchmark": "沪深300",
       "currency": "CNY",
       "secid": "1.000300",
+      "csindex": "000300",
       "tencent": "sh000300",
       "provider": "eastmoney",
       "expectedFirstDate": "2005-01-04"
@@ -114,6 +120,7 @@
       "benchmark": "中证500",
       "currency": "CNY",
       "secid": "1.510500",
+      "sohu": "cn_510500",
       "tencent": "sh510500",
       "provider": "eastmoney",
       "dividendUrl": "https://fundf10.eastmoney.com/fhsp_510500.html"
@@ -127,6 +134,7 @@
       "benchmark": "中证500",
       "currency": "CNY",
       "secid": "1.000905",
+      "csindex": "000905",
       "tencent": "sh000905",
       "provider": "eastmoney",
       "expectedFirstDate": "2005-01-04"
@@ -140,6 +148,7 @@
       "benchmark": "中证1000",
       "currency": "CNY",
       "secid": "1.512100",
+      "sohu": "cn_512100",
       "tencent": "sh512100",
       "provider": "eastmoney",
       "dividendUrl": "https://fundf10.eastmoney.com/fhsp_512100.html"
@@ -153,6 +162,7 @@
       "benchmark": "中证1000",
       "currency": "CNY",
       "secid": "1.000852",
+      "csindex": "000852",
       "tencent": "sh000852",
       "provider": "eastmoney",
       "expectedFirstDate": "2005-01-04"
@@ -166,6 +176,7 @@
       "benchmark": "中证2000",
       "currency": "CNY",
       "secid": "1.563300",
+      "sohu": "cn_563300",
       "tencent": "sh563300",
       "provider": "eastmoney",
       "dividendUrl": "https://fundf10.eastmoney.com/fhsp_563300.html"
@@ -179,7 +190,7 @@
       "benchmark": "中证2000",
       "currency": "CNY",
       "secid": "2.932000",
-      "tencent": "sh932000",
+      "csindex": "932000",
       "provider": "eastmoney",
       "expectedFirstDate": "2013-12-31"
     },
@@ -192,6 +203,7 @@
       "benchmark": "创业板指",
       "currency": "CNY",
       "secid": "0.159915",
+      "sohu": "cn_159915",
       "tencent": "sz159915",
       "provider": "eastmoney",
       "dividendUrl": "https://fundf10.eastmoney.com/fhsp_159915.html"
@@ -205,6 +217,7 @@
       "benchmark": "创业板指",
       "currency": "CNY",
       "secid": "0.399006",
+      "sohu": "zs_399006",
       "tencent": "sz399006",
       "provider": "eastmoney",
       "expectedFirstDate": "2010-06-01"
@@ -218,6 +231,7 @@
       "benchmark": "上证50",
       "currency": "CNY",
       "secid": "1.510050",
+      "sohu": "cn_510050",
       "tencent": "sh510050",
       "provider": "eastmoney",
       "dividendUrl": "https://fundf10.eastmoney.com/fhsp_510050.html"
@@ -231,6 +245,7 @@
       "benchmark": "上证50",
       "currency": "CNY",
       "secid": "1.000016",
+      "csindex": "000016",
       "tencent": "sh000016",
       "provider": "eastmoney",
       "expectedFirstDate": "2004-01-02"
@@ -244,6 +259,7 @@
       "benchmark": "科创50",
       "currency": "CNY",
       "secid": "1.588000",
+      "sohu": "cn_588000",
       "tencent": "sh588000",
       "provider": "eastmoney",
       "dividendUrl": "https://fundf10.eastmoney.com/fhsp_588000.html"
@@ -257,6 +273,7 @@
       "benchmark": "科创50",
       "currency": "CNY",
       "secid": "1.000688",
+      "csindex": "000688",
       "tencent": "sh000688",
       "provider": "eastmoney",
       "expectedFirstDate": "2019-12-31"
