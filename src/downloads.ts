@@ -1,4 +1,4 @@
-import type { History } from "./types";
+import type { History, Instrument } from "./types";
 export function download(
   filename: string,
   text: string,
@@ -24,4 +24,25 @@ export function safeSource(url: string): string | undefined {
   } catch {
     return undefined;
   }
+}
+export function quoteUrl(
+  item: Pick<Instrument, "symbol" | "country" | "kind">,
+): string {
+  const sym = item.symbol.trim();
+  if (item.country === "CN") {
+    if (item.kind === "index") {
+      if (/^(H|93)/i.test(sym)) {
+        return `https://quote.eastmoney.com/zz/2.${encodeURIComponent(sym.toUpperCase())}.html`;
+      }
+      return `https://quote.eastmoney.com/zs${encodeURIComponent(sym)}.html`;
+    }
+    const prefix = /^[56]/.test(sym) ? "sh" : "sz";
+    return `https://quote.eastmoney.com/${prefix}${encodeURIComponent(sym)}.html`;
+  }
+  return `https://finance.yahoo.com/quote/${encodeURIComponent(sym)}/`;
+}
+export function quoteProviderLabel(
+  item: Pick<Instrument, "country">,
+): string {
+  return item.country === "CN" ? "东方财富" : "Yahoo Finance";
 }

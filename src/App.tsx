@@ -17,6 +17,7 @@ import {
   type PullbackZone,
 } from "./types";
 import { filterAndRank, assessFreshness } from "./domain";
+import { quoteProviderLabel, quoteUrl } from "./downloads";
 import ComparisonPanel from "./ComparisonPanel";
 import DetailsPanel from "./DetailsPanel";
 import Methodology from "./Methodology";
@@ -624,24 +625,39 @@ export default function App() {
                             </label>
                           </td>
                           <td>
-                            <button
-                              className="instrument-button"
-                              aria-label={`Details ${i.symbol}`}
-                              onClick={() => setDetailId(i.id)}
-                            >
-                              <strong>
-                                {i.symbol}
-                                <span className={`country-chip ${i.country}`}>
-                                  {i.country}
-                                </span>
-                                <ArrowUpRight size={13} />
-                              </strong>
-                              <span>{i.name}</span>
-                              <small>
-                                {i.kind === "index" ? "价格指数" : "ETF"} ·{" "}
-                                {i.benchmark}
-                              </small>
-                            </button>
+                            <div className="instrument-cell">
+                              <a
+                                className="instrument-link"
+                                href={quoteUrl(i)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                aria-label={`Open ${i.symbol} on ${quoteProviderLabel(i)}`}
+                                title={`在${quoteProviderLabel(i)}查看 ${i.symbol} 行情`}
+                              >
+                                <strong>
+                                  {i.symbol}
+                                  <span className={`country-chip ${i.country}`}>
+                                    {i.country}
+                                  </span>
+                                  <ArrowUpRight size={13} />
+                                </strong>
+                                <span>{i.name}</span>
+                              </a>
+                              <div className="instrument-meta">
+                                <small>
+                                  {i.kind === "index" ? "价格指数" : "ETF"} ·{" "}
+                                  {i.benchmark}
+                                </small>
+                                <button
+                                  type="button"
+                                  className="instrument-detail-btn"
+                                  aria-label={`Details ${i.symbol}`}
+                                  onClick={() => setDetailId(i.id)}
+                                >
+                                  档案
+                                </button>
+                              </div>
+                            </div>
                           </td>
                           <td>
                             {i.close?.toFixed(
@@ -762,7 +778,7 @@ export default function App() {
                 </div>
                 <div className="table-footnote">
                   价格涨跌幅已按份额拆并调整，不含现金分红。所有收益为累计值，非年化。回调监测基于各资产完整历史回调样本的第 75 分位（P75）幅度与自然日数阈值，80 分表示触达历史阈值、超过阈值继续向 100 分递增，仅供研究观察。—
-                  表示数据不可用，不是零。点击代码查看来源、近期历史回调样本和分红；左右滑动查看全部周期。
+                  表示数据不可用，不是零。点击代码或名称跳转东方财富（CN）或雅虎财经（US/AU）行情页，点击“档案”查看回调样本、分红与历史下载；左右滑动查看全部周期。
                 </div>
               </section>
               <Methodology source={market.methodology} />

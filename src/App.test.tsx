@@ -6,6 +6,7 @@ vi.mock("./PerformanceChart", () => ({
   default: () => <div data-testid="chart" />,
 }));
 import { market, instrument, history, pullbackMonitor } from "./test/fixtures";
+import { quoteUrl } from "./downloads";
 it("explains calendar quote expiry separately from the old snapshot warning", async () => {
   const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2025-01-12T12:00:00Z"));
   const quote = { ...instrument(), expectedLastDate: "2025-01-03", freshUntil: "2025-01-15T21:05:00Z", calendar: "XNYS" };
@@ -342,4 +343,75 @@ it("displays pullback monitor scores with threshold derivation in the table, sor
   expect(dialog).toHaveTextContent("历史回调回测与价格监测");
   expect(dialog).toHaveTextContent("2024-03-01");
   expect(dialog).toHaveTextContent("2024-04-15");
+});
+it("links CN instruments to Eastmoney and US/AU instruments to Yahoo Finance in both table and details", async () => {
+  expect(quoteUrl({ symbol: "515180", country: "CN", kind: "etf" })).toBe(
+    "https://quote.eastmoney.com/sh515180.html",
+  );
+  expect(quoteUrl({ symbol: "159549", country: "CN", kind: "etf" })).toBe(
+    "https://quote.eastmoney.com/sz159549.html",
+  );
+  expect(quoteUrl({ symbol: "000300", country: "CN", kind: "index" })).toBe(
+    "https://quote.eastmoney.com/zs000300.html",
+  );
+  expect(quoteUrl({ symbol: "399006", country: "CN", kind: "index" })).toBe(
+    "https://quote.eastmoney.com/zs399006.html",
+  );
+  expect(quoteUrl({ symbol: "H30269", country: "CN", kind: "index" })).toBe(
+    "https://quote.eastmoney.com/zz/2.H30269.html",
+  );
+  expect(quoteUrl({ symbol: "930955", country: "CN", kind: "index" })).toBe(
+    "https://quote.eastmoney.com/zz/2.930955.html",
+  );
+  expect(quoteUrl({ symbol: "SPY", country: "US", kind: "etf" })).toBe(
+    "https://finance.yahoo.com/quote/SPY/",
+  );
+  expect(quoteUrl({ symbol: "^GSPC", country: "US", kind: "index" })).toBe(
+    "https://finance.yahoo.com/quote/%5EGSPC/",
+  );
+  expect(quoteUrl({ symbol: "VHY.AX", country: "AU", kind: "etf" })).toBe(
+    "https://finance.yahoo.com/quote/VHY.AX/",
+  );
+
+  const cnEtf = { ...instrument("515180", "CN", 0.04), kind: "etf" as const };
+  const cnIdx = { ...instrument("H30269", "CN", null), kind: "index" as const };
+  const usEtf = { ...instrument("SPY", "US", 0.01), kind: "etf" as const };
+  const auEtf = { ...instrument("VHY.AX", "AU", 0.05), kind: "etf" as const };
+  vi.mocked(fetch).mockImplementation(
+    async (url) =>
+      ({
+        ok: true,
+        json: async () =>
+          String(url).includes("market.json")
+            ? market([cnEtf, cnIdx, usEtf, auEtf])
+            : history("515180"),
+      }) as Response,
+  );
+  render(<App />);
+  const cnLink = await screen.findByRole("link", {
+    name: "Open 515180 on 东方财富",
+  });
+  expect(cnLink).toHaveAttribute(
+    "href",
+    "https://quote.eastmoney.com/sh515180.html",
+  );
+  expect(cnLink).toHaveAttribute("target", "_blank");
+  expect(cnLink).toHaveAttribute("rel", "noopener noreferrer");
+
+  expect(
+    screen.getByRole("link", { name: "Open H30269 on 东方财富" }),
+  ).toHaveAttribute("href", "https://quote.eastmoney.com/zz/2.H30269.html");
+  expect(
+    screen.getByRole("link", { name: "Open SPY on Yahoo Finance" }),
+  ).toHaveAttribute("href", "https://finance.yahoo.com/quote/SPY/");
+  expect(
+    screen.getByRole("link", { name: "Open VHY.AX on Yahoo Finance" }),
+  ).toHaveAttribute("href", "https://finance.yahoo.com/quote/VHY.AX/");
+
+  await userEvent.click(screen.getByRole("button", { name: "Details 515180" }));
+  const dialog = await screen.findByRole("dialog");
+  const drawerQuote = dialog.querySelector(
+    'a[href="https://quote.eastmoney.com/sh515180.html"]',
+  );
+  expect(drawerQuote).not.toBeNull();
 });
