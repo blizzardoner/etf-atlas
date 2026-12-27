@@ -67,6 +67,7 @@ export interface Market {
   schemaVersion: 1;
   generatedAt: string;
   instruments: Instrument[];
+  industry?: Instrument[];
   failures: { id: string; error: string }[];
   methodology: string[];
 }

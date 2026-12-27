@@ -216,6 +216,10 @@ export async function loadMarket(signal?: AbortSignal): Promise<Market> {
     !Number.isFinite(Date.parse(data.generatedAt)) ||
     !Array.isArray(data.instruments) ||
     !data.instruments.every(validInstrument) ||
+    (data.industry !== undefined && (!Array.isArray(data.industry) ||
+      !data.industry.every((i) => validInstrument(i) && i.country === "CN" &&
+        i.kind === "etf" && i.id === `cn-${i.symbol}` && /^[15]\d{5}$/.test(i.symbol) &&
+        i.historyUrl === `data/history/${i.id}.json`))) ||
     !Array.isArray(data.failures) ||
     !data.failures.every(
       (f) =>
@@ -227,9 +231,8 @@ export async function loadMarket(signal?: AbortSignal): Promise<Market> {
     throw new Error(
       "市场快照格式无效或版本不受支持（schema），请刷新经过校验的数据。",
     );
-  if (
-    new Set(data.instruments.map((i) => i.id)).size !== data.instruments.length
-  )
+  const all = [...data.instruments, ...(data.industry ?? [])];
+  if (new Set(all.map((i) => i.id)).size !== all.length)
     throw new Error("市场快照包含重复的资产标识（schema）。");
   return data as unknown as Market;
 }

@@ -80,6 +80,21 @@ class YahooReliabilityTests(unittest.TestCase):
 
 
 class CNReliabilityTests(unittest.TestCase):
+    def test_industry_rejects_late_slices_and_requests_only_listed_years(self):
+        funds = json.loads((ROOT/'data/industry.json').read_text(encoding='utf8'))
+        config = next(c for c in m.industry_configs(funds) if c['symbol'] == '512170')
+        late = {'bars': [{'date': '2020-02-26', 'close': 1.0}]}
+        with self.assertRaisesRegex(ValueError, 'beginning'):
+            m.validate_history(late, config)
+        requests = []
+        class Client:
+            def get_json(self, url, params):
+                requests.append(params['param'])
+                return {'code':0, 'data':{'sh512170':{'day':[['2019-06-17', '0.988', '0.983', '0.999', '0.971', '856967']]}}}
+        result = m.fetch_tencent(config, Client(), now=stamp('2019-06-17T11:00:00Z'))
+        self.assertEqual(len(requests), 1)
+        self.assertEqual(result['bars'][0]['date'], '2019-06-17')
+
     def test_tencent_list_data_payload_raises_value_error_not_attribute_error(self):
         payload = {'code': 0, 'msg': '', 'data': []}
         with self.assertRaises(ValueError):

@@ -91,7 +91,7 @@ export default function ComparisonPanel({
             aria-label={`Remove ${i.symbol} from comparison`}
           >
             <span className={`series-dot series-${n % 8}`} />
-            {i.symbol}
+            {i.symbol}{i.country === "CN" && i.kind === "etf" ? ` · ${i.name}` : ""}
             <X size={13} />
           </button>
         ))}
@@ -107,7 +107,7 @@ export default function ComparisonPanel({
         <span className="selection-help">
           {items.length
             ? `已选 ${items.length} 项 · 自动保存在本机`
-            : "从下方市场排行榜勾选资产"}
+            : "从下方全球市场或 A股行业勾选资产"}
         </span>
       </div>
       {!items.length ? (

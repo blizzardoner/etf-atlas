@@ -65,12 +65,13 @@ export function assessFreshness(source: import("./types").Market, now: number) {
   const day = 86400000,
     generated = zonedTimestamp(source.generatedAt),
     today = new Date(now).toISOString().slice(0, 10);
+  const all = source.instruments.concat(source.industry ?? []);
   const future =
     generated > now ||
-    source.instruments.some((i) => i.lastDate > today);
+    all.some((i) => i.lastDate > today);
   const outdated =
     !Number.isFinite(generated) || now - generated > 5 * day || future;
-  const instruments = source.instruments.map((i) => {
+  const assessed = all.map((i) => {
     // Any calendar field opts into validation; partial metadata must not use legacy fallback.
     const hasCalendar = ["calendar", "expectedLastDate", "freshUntil"].some(key => key in i);
     const expiry = zonedTimestamp(i.freshUntil);
@@ -84,7 +85,8 @@ export function assessFreshness(source: import("./types").Market, now: number) {
       ? { ...i, status: "stale" as const }
       : i;
   });
-  return { market: { ...source, instruments }, outdated, future };
+  return { market: { ...source, instruments: assessed.slice(0, source.instruments.length),
+    industry: assessed.slice(source.instruments.length) }, outdated, future };
 }
 export type ComparisonInput = {
   priceComparisonUnavailable?: boolean;
