@@ -28,6 +28,7 @@ def fetch(item):
     (root / 'history' / f'{identity}.json').write_text(json.dumps(history, ensure_ascii=False, allow_nan=False), encoding='utf-8')
     return identity
 
-ids = list(ThreadPoolExecutor(max_workers=4).map(fetch, market['instruments']))
-assert len(ids) == len(set(ids)) == len(market['instruments'])
+items = market['instruments'] + market.get('industry', [])
+ids = list(ThreadPoolExecutor(max_workers=4).map(fetch, items))
+assert len(ids) == len(set(ids)) == len(items)
 print(json.dumps({'readback':'PASS','base':base,'generatedAt':market['generatedAt'],'histories':len(ids),'output':str(root)}, ensure_ascii=False))

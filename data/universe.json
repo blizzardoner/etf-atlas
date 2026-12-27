@@ -1,5 +1,6 @@
 {
   "schemaVersion": 1,
+  "industryCatalog": "industry.json",
   "instruments": [
     {
       "id": "cn-515180",

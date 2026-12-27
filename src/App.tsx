@@ -19,6 +19,8 @@ import {
 import { filterAndRank, assessFreshness } from "./domain";
 import { quoteProviderLabel, quoteUrl } from "./downloads";
 import ComparisonPanel from "./ComparisonPanel";
+import IndustryCatalog from "./IndustryCatalog";
+import catalog from "../data/industry.json";
 import DetailsPanel from "./DetailsPanel";
 import Methodology from "./Methodology";
 import { useHistories, readSelection, saveSelection } from "./useHistories";
@@ -123,15 +125,14 @@ export default function App() {
   useEffect(() => {
     setSaveError(!saveSelection(selected));
   }, [selected]);
-  const selectedItems =
-    market?.instruments.filter((i) => selected.includes(i.id)) ?? [];
+  const allItems = market ? market.instruments.concat(market.industry) : [];
+  const selectedItems = allItems.filter((i) => selected.includes(i.id));
   const [detailId, setDetailId] = useState<string | null>(null);
   const closeDetails = useCallback(() => setDetailId(null), []);
-  const detailItem = market?.instruments.find((i) => i.id === detailId);
-  const requestedItems =
-    market?.instruments.filter(
-      (i) => selected.includes(i.id) || i.id === detailId,
-    ) ?? [];
+  const detailItem = allItems.find((i) => i.id === detailId);
+  const requestedItems = allItems.filter(
+    (i) => selected.includes(i.id) || i.id === detailId,
+  );
   const histories = useHistories(
     requestedItems,
     market?.generatedAt ?? "",
@@ -242,12 +243,12 @@ export default function App() {
               )}
               <section className="metrics">
                 <div>
-                  <span>研究资产库</span>
+                  <span>全球市场</span>
                   <strong>
                     {market.instruments.length}
                     <small> 个资产</small>
                   </strong>
-                  <p>ETF 与独立价格指数</p>
+                  <p>另有 {market.industry.length} 只 A 股行业 ETF</p>
                 </div>
                 <div>
                   <span>覆盖市场</span>
@@ -340,6 +341,10 @@ export default function App() {
                 clear={() => setSelected([])}
                 retry={() => setRetryHistory((x) => x + 1)}
               />
+              <IndustryCatalog snapshot={catalog} comparison={{
+                instruments: market.industry, selected, toggle,
+                showPrice: () => setMode("price"),
+              }}>
               <section className="panel universe">
                 <div className="panel-heading">
                   <div>
@@ -781,6 +786,7 @@ export default function App() {
                   表示数据不可用，不是零。点击代码或名称跳转东方财富（CN）或雅虎财经（US/AU）行情页，点击“档案”查看回调样本、分红与历史下载；左右滑动查看全部周期。
                 </div>
               </section>
+              </IndustryCatalog>
               <Methodology source={market.methodology} />
             </>
           )

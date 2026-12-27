@@ -15,17 +15,31 @@ args = parser.parse_args()
 root = Path(args.root)
 repo = Path(__file__).resolve().parents[1]
 market = json.loads((root / 'market.json').read_text(encoding='utf-8'))
-items = market['instruments']
+industry = market.get('industry', [])
+items = market['instruments'] + industry
 assert market.get('failures') == [], 'source refresh failures prohibit publication'
 assert all(item['status'] == 'fresh' for item in items), 'stale/unavailable snapshots prohibit publication'
 assert len(items) == len({x['id'] for x in items}), 'duplicate instruments'
 universe_path = Path(__file__).resolve().parents[1] / 'data' / 'universe.json'
 configs = {}
 if universe_path.exists():
-    universe = json.loads(universe_path.read_text(encoding='utf-8'))
-    universe = universe['instruments'] if isinstance(universe, dict) else universe
-    assert {x['id'] for x in items} == {x['id'] for x in universe}, 'universe/snapshot coverage mismatch'
+    manifest = json.loads(universe_path.read_text(encoding='utf-8'))
+    universe = manifest['instruments'] if isinstance(manifest, dict) else manifest
+    assert {x['id'] for x in market['instruments']} == {x['id'] for x in universe}, 'universe/snapshot coverage mismatch'
     configs = {x['id']:x for x in universe}
+    if isinstance(manifest, dict) and manifest.get('industryCatalog'):
+        funds = json.loads(universe_path.with_name(manifest['industryCatalog']).read_text(encoding='utf-8'))['items']
+        assert len({f['theme'] for f in funds}) == len(funds) == len(industry) > 0
+        assert {x['id'] for x in industry} == {'cn-' + f['code'] for f in funds}
+        for fund in funds:
+            code = fund['code']
+            assert math.isfinite(fund['aum']) and fund['aum'] >= 10
+            configs['cn-' + code] = dict(symbol=code, name=fund['name'], benchmark=fund['indexName'],
+                industry=True, expectedFirstDate=fund['expectedFirstDate'],
+                country='CN', currency='CNY', kind='etf', provider='eastmoney',
+                secid=('0.' if code.startswith('1') else '1.') + code, sohu='cn_' + code)
+    else:
+        assert not industry, 'unexpected industry histories'
     for item in items:
         for field in ('symbol','name','country','kind','currency','benchmark','issuerUrl','frequency'):
             assert item.get(field) == configs[item['id']].get(field), (item['id'], 'universe metadata mismatch', field)
@@ -289,9 +303,20 @@ for item in items:
         else:
             assert evidence.get('provider') == 'Tencent', (item['id'], 'provider evidence')
             pages = evidence.get('annualPages', [])
-            assert [p['year'] for p in pages] == list(range(1990,instant.year+1)), (item['id'], 'annual lifetime evidence')
+            if config.get('industry'):
+                symbol = ('sh' if config['symbol'][0]=='5' else 'sz') + config['symbol']
+                assert source.hostname == 'web.ifzq.gtimg.cn' and params.get('param') == [pages[0]['param']]
+                assert [p['year'] for p in pages] == list(range(int(anchor[:4]),instant.year+1,7))
+                for page in pages:
+                    y = page['year']
+                    assert page['endYear'] == min(instant.year,y+6) and 0 < page['count'] < 2000
+                    assert page['param'] == f"{symbol},day,{y}-01-01,{page['endYear']}-12-31,2000,"
+            else:
+                assert [p['year'] for p in pages] == list(range(1990,instant.year+1)), (item['id'], 'annual lifetime evidence')
             assert sum(p['count'] for p in pages) == evidence['rawCount'], (item['id'], 'annual provider count evidence')
         if anchor:
+            if config.get('industry'):
+                assert dates[0] == anchor and all((date.fromisoformat(b)-date.fromisoformat(a)).days <= 14 for a,b in zip(dates,dates[1:])), (item['id'], 'industry coverage')
             assert 0 <= (date.fromisoformat(dates[0])-date.fromisoformat(anchor)).days <= 10, (item['id'], 'truncated beginning', anchor, dates[0])
     assert all(math.isfinite(b['close']) and b['close'] > 0 for b in bars)
     if history['adjustment'] == 'split-normalized-price':

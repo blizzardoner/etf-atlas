@@ -185,6 +185,11 @@ def validate_history(history, config, expected_count=None, first_trade=None):
     if gaps and max(gaps) > config.get('maxGapDays',30):
         raise ValueError(f'Unexpected daily gap: {max(gaps)} days')
     expected_first = config.get('expectedFirstDate') or first_trade or history.get('providerEvidence',{}).get('firstTradeDate')
+    if config.get('industry'):
+        if dates[0].isoformat() != expected_first:
+            raise ValueError(f'Incorrect beginning {dates[0]}, expected {expected_first}')
+        if gaps and max(gaps) > 14:
+            raise ValueError('Industry daily history has a gap longer than two weeks')
     if config.get('provider') == 'yahoo' and not expected_first:
         raise ValueError('Yahoo missing beginning-of-history evidence')
     if expected_first and (dates[0]-dt.date.fromisoformat(expected_first)).days > 10:
@@ -627,25 +632,32 @@ def fetch_tencent(config, client, now=None):
     url = 'https://web.ifzq.gtimg.cn/appstock/app/fqkline/get'
     rows = {}
     pages = []
-    for year in range(1990,dt.datetime.fromtimestamp(now,UTC).year+1):
-        params = {'param':f"{config['tencent']},day,{year}-01-01,{year}-12-31,640,"}
-        get = client.get_json_cached if year < dt.datetime.fromtimestamp(now,UTC).year and hasattr(client,'get_json_cached') else client.get_json
+    # Seven calendar years have fewer than 2,000 weekdays. Bound requests by
+    # verified listing year for sector ETFs, preserving legacy index coverage.
+    anchored = config.get('industry')
+    first = int(config['expectedFirstDate'][:4]) if anchored else 1990
+    last = dt.datetime.fromtimestamp(now,UTC).year
+    step, limit = (7, 2000) if anchored else (1, 640)
+    for year in range(first,last+1,step):
+        end_year = min(year+step-1, last)
+        params = {'param':f"{config['tencent']},day,{year}-01-01,{end_year}-12-31,{limit},"}
+        get = client.get_json_cached if end_year < last and hasattr(client,'get_json_cached') else client.get_json
         payload = get(url,params)
         raw_data = payload.get('data')
         data = raw_data.get(config['tencent'],{}) if isinstance(raw_data, dict) else {}
         if payload.get('code') != 0 or not isinstance(data, dict) or 'day' not in data:
             raise ValueError(f'Tencent missing annual series {year}')
         page = data['day']
-        if len(page) >= 640:
-            raise ValueError('Tencent annual cap reached unexpectedly')
+        if len(page) >= limit or (anchored and not page):
+            raise ValueError('Tencent missing or capped daily page')
         for row in page:
-            if not row[0].startswith(str(year)):
-                raise ValueError('Tencent ignored annual range')
+            if not year <= int(row[0][:4]) <= end_year:
+                raise ValueError('Tencent ignored daily range')
             if row[0] in rows:
                 raise ValueError('Tencent duplicate daily row')
             rows[row[0]] = row
-        pages.append({'year':year,'count':len(page)})
-    history = parse_cn_rows(sorted(rows.values()),config['id'],url+'?param='+config['tencent']+',day,1990-01-01,,640,',now)
+        pages.append({'year':year,'endYear':end_year,'count':len(page),'param':params['param']})
+    history = parse_cn_rows(sorted(rows.values()),config['id'],url+'?param='+pages[0]['param'],now)
     history['providerEvidence'] = {'provider':'Tencent','annualPages':pages,'rawCount':len(rows),'uniqueCompletedCount':len(history['bars'])}
     return validate_history(history,config)
 
@@ -824,7 +836,18 @@ def fetch_history(config, client, now=None):
         history = None
         params = {'secid':config['secid'],'klt':101,'fqt':0,'beg':19900101,'end':20500101,'lmt':100000,
             'fields1':'f1,f2,f3,f4,f5,f6','fields2':'f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61'}
+        if config.get('industry'):
+            try:
+                cand = fetch_tencent(config, client, now)
+                if expected_last is None or cand['bars'][-1]['date'] == expected_last:
+                    history = cand
+                else:
+                    stale_candidate = cand
+            except (ValueError,KeyError,IndexError,TypeError) as exc:
+                errors.append(str(exc))
         for scheme in ('https','http'):
+            if history is not None:
+                break
             url = f'{scheme}://push2his.eastmoney.com/api/qt/stock/kline/get'
             try:
                 payload = client.get_json(url,params)
@@ -875,7 +898,7 @@ def fetch_history(config, client, now=None):
                     errors.append(f"Sohu stale: {cand['bars'][-1]['date']}")
             except (ValueError,KeyError,IndexError,TypeError) as exc:
                 errors.append(str(exc))
-        if history is None and config.get('tencent'):
+        if history is None and config.get('tencent') and not config.get('industry'):
             try:
                 cand = fetch_tencent(config,client,now)
                 if expected_last is None or cand['bars'][-1]['date'] == expected_last:
@@ -975,7 +998,8 @@ def build(universe, output, client, now=None, retry_passes=None, retry_delay=12.
         pending = next_pending
         if not pending:
             break
-    instruments = [results[config['id']] for config in universe]
+    instruments = [results[c['id']] for c in universe if not c.get('industry')]
+    industry = [results[c['id']] for c in universe if c.get('industry')]
     failures = [{'id': config['id'], 'error': errors_by_id[config['id']]} for config in universe if config['id'] in errors_by_id]
     market = {'schemaVersion':1,'generatedAt':iso_time(now),'instruments':instruments,'failures':failures,'methodology':[
         'Full available daily provider histories, not a rolling 10-year or weekly max-range sample. All ratios are fractions, not percentages.',
@@ -992,6 +1016,8 @@ def build(universe, output, client, now=None, retry_passes=None, retry_delay=12.
         'Source failures retain previous validated history, marked stale; strict builds fail on unavailable or stale prices. Coverage means provider-available history, not guaranteed pre-provider backtests.',
         'Eastmoney HTTP is an explicit fallback when HTTPS disconnects; sourceUrl/evidence identifies transport. No credentials are transmitted.'
     ]}
+    if industry:
+        market['industry'] = industry
     atomic_json(output/'market.json',market)
     return market
 
@@ -1019,6 +1045,32 @@ def validate_universe(universe):
     return universe
 
 
+def industry_configs(catalog):
+    import re
+    themes = set()
+    configs = []
+    for fund in catalog['items']:
+        code = fund['code']
+        if not re.fullmatch(r'[15][0-9]{5}', code) or not fund['theme'] or fund['theme'] in themes:
+            raise ValueError('Invalid industry code or repeated theme')
+        if not math.isfinite(fund['aum']) or fund['aum'] < 10:
+            raise ValueError('Industry ETF below 10亿元 or invalid size')
+        themes.add(fund['theme'])
+        shanghai = code.startswith('5')
+        configs.append({
+            'id': 'cn-' + code, 'symbol': code, 'name': fund['name'],
+            'country': 'CN', 'currency': 'CNY', 'kind': 'etf', 'industry': True,
+            'expectedFirstDate': fund['expectedFirstDate'],
+            'benchmark': fund['indexName'], 'provider': 'eastmoney',
+            'secid': ('1.' if shanghai else '0.') + code, 'sohu': 'cn_' + code,
+            'tencent': ('sh' if shanghai else 'sz') + code,
+            'dividendUrl': f'https://fundf10.eastmoney.com/fhsp_{code}.html',
+        })
+    if not configs:
+        raise ValueError('Empty industry catalog')
+    return configs
+
+
 def main(argv=None):
     import argparse
     import json
@@ -1033,8 +1085,12 @@ def main(argv=None):
     parser.add_argument('--cache',type=Path,default=root/'.cache')
     parser.add_argument('--timeout',type=float,default=25)
     args = parser.parse_args(argv)
-    universe = json.loads(args.universe.read_text(encoding='utf-8'))['instruments']
+    manifest = json.loads(args.universe.read_text(encoding='utf-8'))
+    universe = manifest['instruments']
     try:
+        if manifest.get('industryCatalog'):
+            catalog = args.universe.with_name(manifest['industryCatalog'])
+            universe.extend(industry_configs(json.loads(catalog.read_text(encoding='utf-8'))))
         validate_universe(universe)
     except ValueError as exc:
         print(str(exc),file=sys.stderr)
@@ -1046,7 +1102,7 @@ def main(argv=None):
             return 2
     client = HTTPClient(args.cache,timeout=args.timeout)
     market = build(universe,args.output,client)
-    print(f"Published {len(market['instruments'])} instruments; {len(market['failures'])} price failures; {args.output/'market.json'}")
+    print(f"Published {len(market['instruments'])} global + {len(market.get('industry', []))} industry; {len(market['failures'])} price failures; {args.output/'market.json'}")
     return 1 if args.strict and market['failures'] else 0
 
 

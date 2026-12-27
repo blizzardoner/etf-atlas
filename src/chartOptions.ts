@@ -12,8 +12,11 @@ export const COLORS = [
 ];
 export function chartOptions(
   chart: Comparison,
-  items: Pick<Instrument, "id" | "symbol">[],
+  items: (Pick<Instrument, "id" | "symbol"> & Partial<Pick<Instrument, "name" | "country">>)[],
 ) {
+  const labels = new Map(items.map((i) => [i.id,
+    i.country === "CN" && i.name ? `${i.symbol} · ${i.name}` : i.symbol,
+  ]));
   return {
     animation: false,
     color: COLORS,
@@ -82,7 +85,7 @@ export function chartOptions(
     ],
     series: chart.series.map((s, i) => ({
       id: s.id,
-      name: items.find((x) => x.id === s.id)?.symbol ?? s.id,
+      name: labels.get(s.id) ?? s.id,
       type: "line",
       data: s.values,
       showSymbol: false,

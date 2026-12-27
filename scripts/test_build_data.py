@@ -5,6 +5,17 @@ import unittest
 ROOT = pathlib.Path(__file__).parent
 
 class PipelineTests(unittest.TestCase):
+    def test_industry_funds_get_history_without_inflating_the_global_list(self):
+        import json, tempfile
+        from unittest.mock import patch
+        m = self.module()
+        with tempfile.TemporaryDirectory() as out, patch.object(m, 'HTTPClient'), patch.object(m, 'fetch_history', side_effect=ValueError('offline')):
+            self.assertEqual(m.main(['--only','cn-512880','--output',out,'--strict']), 1)
+            data = json.loads((pathlib.Path(out)/'market.json').read_text(encoding='utf-8'))
+            self.assertEqual(data['instruments'], [])
+            self.assertEqual(data['industry'][0]['historyUrl'], 'data/history/cn-512880.json')
+            self.assertEqual(data['failures'][0]['id'], 'cn-512880')
+
     def module(self):
         spec = importlib.util.spec_from_file_location('build_data', ROOT / 'build_data.py')
         self.assertTrue(spec.origin and pathlib.Path(spec.origin).exists(), 'pipeline implementation is missing')

@@ -1,0 +1,50 @@
+.ia-switch, .industry-atlas {
+  width: min(100% - 28px, 1060px);
+  margin: 0 auto;
+  padding: 18px 0;
+  font-variant-numeric: tabular-nums;
+}
+.ia-switch { display: flex; gap: 6px; padding-top: max(18px, env(safe-area-inset-top)); }
+.ia-switch button {
+  background: #101d28;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font-size: 13px;
+  padding: 8px 14px;
+  color: #b6cad4;
+}
+.ia-switch button[aria-pressed=true] {
+  color: var(--cyan); background: #103136; border-color: #247870;
+}
+.ia-label, .ia-line b { color: var(--cyan); font: 12px var(--mono); }
+.industry-atlas h2 { margin: 10px 0; font-size: clamp(24px,4vw,36px); letter-spacing: -.04em; }
+.industry-atlas h2 span { color: var(--gold); }
+.industry-atlas p { color: #a0b4c1; font-size: 13px; line-height: 1.7; margin: 10px 0 16px; }
+.ia-tools { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 8px; margin: 18px 0 10px; }
+.ia-tools input, .ia-tools select {
+  width: 100%; min-width: 0; min-height: 44px; padding: 0 10px;
+  background: #0e1b25; color: #e7f3fa; border-radius: 8px; border: 1px solid #304754;
+}
+
+.industry-atlas ul { padding: 0; margin: 0; list-style: none; }
+.ia-line { display: grid; grid-template-columns: 48px minmax(0, 1fr) 17% 17%; align-items: center; padding: 15px 12px; border-bottom: 1px solid var(--border); }
+.ia-header { background: #132633; color: #abc1cd; font-size: 12px; border-radius: 9px 9px 0 0; }
+.ia-line span:nth-last-child(-n+2) { text-align: right; font: 14px var(--mono); }
+.ia-line:not(.ia-header) span:nth-child(3) { color: var(--gold); }
+.ia-line strong { display: block; margin: 4px 0; font-size: 15px; }
+.ia-line small { display: block; color: #98afbe; font-size: 12px; overflow-wrap: anywhere; }
+.ia-line:hover, .ia-line:has(:checked) { background: #10222b; }
+.ia-hint { display: flex; align-items: center; justify-content: space-between; color: #abc1cd; font-size: 12px; }
+.ia-hint a { color: var(--cyan); line-height: 44px; white-space: nowrap; }
+.ia-line a { min-width: 0; overflow-wrap: anywhere; }
+.ia-line .row-check { display: grid; place-items: center; width: 44px; min-height: 44px; cursor: pointer; }
+.ia-line input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--cyan); cursor: pointer; }
+@media(max-width: 640px) {
+  .ia-tools { grid-template-columns: 1.25fr 1fr; }
+  .ia-tools input { grid-column: 1 / -1; font-size: 16px; }
+  .ia-switch button { flex: 1 0 auto; font-size: 12px; padding: 8px 3px; }
+  .ia-line { padding: 12px 1px; grid-template-columns: 44px minmax(0,1fr) 54px 50px; }
+  .ia-line span:nth-last-child(-n+2), .ia-line b { font-size: 12px; }
+  .ia-line strong { font-size: 13px; }
+  .ia-line small { font-size: 11px; }
+}

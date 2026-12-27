@@ -7,6 +7,29 @@ vi.mock("./PerformanceChart", () => ({
 }));
 import { market, instrument, history, pullbackMonitor } from "./test/fixtures";
 import { quoteUrl } from "./downloads";
+it("keeps the same chart for industry and global selections without mixing their rankings", async () => {
+  const user = userEvent.setup();
+  const data = { ...market(), industry: ["512880", "159992"].map(symbol => ({
+    ...instrument(`cn-${symbol}`, "CN"), symbol,
+  })) };
+  vi.mocked(fetch).mockImplementation(async (url) => ({
+    ok: true, json: async () => String(url).includes("market.json") ? data :
+      history(String(url).split("/").pop()!.replace(".json", "")),
+  } as Response));
+  render(<App />);
+  await user.click(await screen.findByLabelText("Compare AAA"));
+  expect(screen.queryByLabelText("Compare 512880")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "A股行业" }));
+  await user.click(screen.getByLabelText("Compare 512880"));
+  await user.click(screen.getByLabelText("Compare 159992"));
+  await screen.findByTestId("comparison-end-cn-159992");
+  expect(screen.getByTestId("comparison-end-AAA")).toBeVisible();
+  expect(screen.getByTestId("comparison-end-cn-512880")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: /全球市场/ }));
+  expect(screen.getByLabelText("Compare AAA")).toBeChecked();
+  expect(screen.getByTestId("comparison-end-cn-512880")).toBeVisible();
+  expect(screen.getAllByTestId("chart")).toHaveLength(1);
+});
 it("explains calendar quote expiry separately from the old snapshot warning", async () => {
   const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2025-01-12T12:00:00Z"));
   const quote = { ...instrument(), expectedLastDate: "2025-01-03", freshUntil: "2025-01-15T21:05:00Z", calendar: "XNYS" };
