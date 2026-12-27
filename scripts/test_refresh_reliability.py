@@ -80,6 +80,19 @@ class YahooReliabilityTests(unittest.TestCase):
 
 
 class CNReliabilityTests(unittest.TestCase):
+    def test_industry_new_year_waits_for_first_completed_session(self):
+        # The eighth calendar year would start an empty Tencent page on Jan 1.
+        config = {'id':'cn-512170', 'tencent':'sh512170', 'industry':True,
+                  'country':'CN', 'kind':'etf', 'expectedFirstDate':'2019-06-17'}
+        requests = []
+        class Client:
+            def get_json(self, url, params):
+                requests.append(params['param'])
+                return {'code':0, 'data':{'sh512170':{'day':[['2019-06-17','0.988','0.983','0.999','0.971','856967']]}}}
+        with patch.object(m, 'validate_history', side_effect=lambda h, c: h):
+            m.fetch_tencent(config, Client(), now=stamp('2026-01-01T04:00:00Z'))
+        self.assertEqual(requests, ['sh512170,day,2019-01-01,2025-12-31,2000,'])
+
     def test_industry_rejects_late_slices_and_requests_only_listed_years(self):
         funds = json.loads((ROOT/'data/industry.json').read_text(encoding='utf8'))
         config = next(c for c in m.industry_configs(funds) if c['symbol'] == '512170')

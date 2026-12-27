@@ -19,16 +19,12 @@ class CalendarBoundTests(unittest.TestCase):
     def test_producer_all_twelve_actual_year_boundaries(self):
         for country, instant in CASES:
             with self.subTest(country=country, instant=instant):
-                if country == 'CN' and instant.startswith(('2026-12', '2027')):
-                    with self.assertRaisesRegex(ValueError, 'calendar unavailable'):
-                        m.session_freshness(country, m.dt.datetime.fromisoformat(instant.replace('Z', '+00:00')).timestamp())
-                    continue
                 try:
                     result = m.session_freshness(country, m.dt.datetime.fromisoformat(instant.replace('Z', '+00:00')).timestamp())
                 except ValueError as exc:
                     self.fail(f'Known next session rejected: {exc}')
                 year = '2025' if instant.startswith(('2025', '2026-01')) else '2026'
-                next_date = '2026-01-05' if country == 'CN' else ('2026-01-02' if year == '2025' else '2027-01-04')
+                next_date = '2027-01-04' if year == '2026' else ('2026-01-05' if country == 'CN' else '2026-01-02')
                 close = {'CN':'07', 'US':'21', 'AU':'05'}[country]
                 self.assertEqual(result['expectedLastDate'], year + '-12-31')
                 self.assertEqual(result['freshUntil'], next_date + 'T' + close + ':05:00Z')
@@ -39,14 +35,23 @@ class CalendarBoundTests(unittest.TestCase):
                 market = {'generatedAt':instant, 'failures':[], 'instruments':[
                     {'id':'boundary', 'country':country, 'status':'fresh'}]}
                 with patch.object(Path, 'read_text', return_value=json.dumps(market)), patch.object(Path, 'exists', return_value=False), patch('sys.argv', ['audit']), contextlib.redirect_stdout(io.StringIO()):
-                    if country == 'CN' and instant.startswith(('2026-12', '2027')):
-                        with self.assertRaisesRegex(AssertionError, 'calendar coverage unavailable'):
-                            runpy.run_path(str(ROOT/'qa/audit.py'))
-                    else:
-                        # The sentinel deliberately lacks item fields: reaching them proves
-                        # the independently computed calendar had both actual sessions.
-                        with self.assertRaisesRegex(AssertionError, 'calendar identity'):
-                            runpy.run_path(str(ROOT/'qa/audit.py'))
+                    # A missing identity means we reached the independent session checks.
+                    with self.assertRaisesRegex(AssertionError, 'calendar identity'):
+                        runpy.run_path(str(ROOT/'qa/audit.py'))
+
+    def test_sse_2027_holidays_and_unverified_future(self):
+        for date, before, after in [('02-10','02-04','02-15'), ('04-05','04-02','04-06'),
+                                    ('05-04','04-30','05-06'), ('06-09','06-08','06-10'),
+                                    ('09-15','09-14','09-16'), ('10-06','09-30','10-08')]:
+            now = m.dt.datetime.fromisoformat('2027-'+date+'T08:00:00+00:00').timestamp()
+            quote = m.session_freshness('CN', now)
+            self.assertEqual(quote['expectedLastDate'], '2027-'+before)
+            self.assertEqual(quote['freshUntil'], '2027-'+after+'T07:05:00Z')
+        with patch('exchange_calendars.get_calendar') as calendar:
+            import pandas as pd
+            calendar.return_value.bound_max.return_value = pd.Timestamp('2026-12-31')
+            with self.assertRaisesRegex(ValueError, 'calendar unavailable'):
+                m.session_freshness('CN', m.dt.datetime(2027,12,31,12,tzinfo=m.UTC).timestamp())
 
 SPY = json.loads((ROOT/'scripts/fixtures/cycle2_spy_actual.json').read_bytes())
 CONFIG = next(c for c in json.loads((ROOT/'data/universe.json').read_text(encoding='utf-8'))['instruments'] if c['id'] == 'us-spy')

@@ -1,5 +1,5 @@
 import { it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor, act } from "@testing-library/react";
+import { render, screen, waitFor, act, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import App from "./App";
 vi.mock("./PerformanceChart", () => ({
@@ -29,6 +29,39 @@ it("keeps the same chart for industry and global selections without mixing their
   expect(screen.getByLabelText("Compare AAA")).toBeChecked();
   expect(screen.getByTestId("comparison-end-cn-512880")).toBeVisible();
   expect(screen.getAllByTestId("chart")).toHaveLength(1);
+});
+it("ranks fresh sector pullbacks, opens their history and replaces scores on refresh", async () => {
+  const user = userEvent.setup();
+  const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2025-01-04T02:00:00Z"));
+  const fund = (symbol: string, score: number | null) => ({
+    ...instrument(`cn-${symbol}`, "CN", 0.032, score == null ? null : pullbackMonitor({score})), symbol,
+  });
+  let industry = [fund("512880", 83), fund("159992", 80), fund("512800", null),
+    { ...fund("159819", 99), status: "stale" as const }];
+  vi.mocked(fetch).mockImplementation(async (url) => ({
+    ok: true, json: async () => String(url).includes("market.json") ? { ...market(), industry } :
+      history(String(url).split("/").pop()!.replace(".json", "")),
+  } as Response));
+  try {
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "A股行业" }));
+    const list = screen.getByRole("region", { name: "A股行业精选" });
+    expect(screen.getByText(/1 项数据滞后或不可用/)).toBeVisible();
+    await user.click(within(list).getByRole("button", {name: /回调监测排序 · 2 项达阈值/}));
+    const first = () => within(list).getAllByRole("listitem")[0];
+    expect(first()).toHaveTextContent("512880");
+    expect(first()).toHaveTextContent("83.0");
+    expect(first()).toHaveTextContent("P75");
+    expect(first()).toHaveTextContent("3.20%");
+    expect(within(list).getByText("样本不足")).toBeVisible();
+    await user.click(within(first()).getByRole("button", {name:"Details 512880"}));
+    expect(await screen.findByRole("dialog")).toHaveTextContent("2024-03-01");
+    await user.keyboard("{Escape}");
+    industry = [fund("512880", 81), fund("159992", 93)];
+    await user.click(screen.getByLabelText("Refresh market data"));
+    await waitFor(() => expect(first()).toHaveTextContent("159992"));
+    expect(first()).toHaveTextContent("93.0");
+  } finally { clock.mockRestore(); }
 });
 it("explains calendar quote expiry separately from the old snapshot warning", async () => {
   const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2025-01-12T12:00:00Z"));
