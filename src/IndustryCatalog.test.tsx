@@ -1,7 +1,42 @@
 import { it, expect } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import IndustryCatalog from "./IndustryCatalog";
+import IndustryCatalog, { IndustryBrowser } from "./IndustryCatalog";
+import { instrument } from "./test/fixtures";
+
+it("sorts signed industry returns by day or period, keeping missing values last in both directions", async () => {
+  const user = userEvent.setup();
+  const items = ["512880", "512800", "159992"].map((code, n) => ({
+    code, name: code, indexName: code, indexCode: code, theme: code,
+    sector: n === 2 ? "医药" : "金融", aum: 100 - n, turn: 3 + n,
+  }));
+  const instruments = items.map(({ code }, n) => {
+    const quote = instrument(code, "CN");
+    quote.dailyChange = [-0.021, 0, 0.031][n];
+    quote.returns.price["3y"] = [0.215, -0.07, null][n];
+    return quote;
+  });
+  render(<IndustryBrowser date="2025-01-03" items={items} comparison={{
+    instruments, selected: ["512800"], toggle: () => {}, showPrice: () => {}, openDetails: () => {},
+  }} />);
+  const rows = () => screen.getAllByRole("listitem");
+  const order = () => rows().map((r) => within(r).getByRole("checkbox").getAttribute("aria-label"));
+  expect(order()).toEqual(["Compare 159992", "Compare 512800", "Compare 512880"]);
+  expect(rows()[0]).toHaveTextContent("+3.10%");
+  expect(rows()[1]).toHaveTextContent("0.00%");
+  await user.click(screen.getByRole("button", { name: /涨幅优先/ }));
+  expect(rows()[0]).toHaveTextContent("-2.10%");
+  await user.selectOptions(screen.getByLabelText("行业排序"), "3y");
+  expect(order()).toEqual(["Compare 512800", "Compare 512880", "Compare 159992"]);
+  expect(rows()[0]).toHaveTextContent("-7.00%");
+  expect(rows()[2]).toHaveTextContent("—");
+  await user.click(screen.getByRole("button", { name: /跌幅优先/ }));
+  expect(order()).toEqual(["Compare 512880", "Compare 512800", "Compare 159992"]);
+  expect(rows()[0]).toHaveTextContent("+21.50%");
+  await user.selectOptions(screen.getByLabelText("行业大类"), "金融");
+  expect(rows()).toHaveLength(2);
+  expect(screen.getByLabelText("Compare 512800")).toBeChecked();
+});
 
 it("selects one size leader per theme at or above 10亿元 before any search or sorting", async () => {
   const user = userEvent.setup();

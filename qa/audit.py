@@ -58,6 +58,13 @@ for country in {item['country'] for item in items}:
             end = min(end, bound)
         schedule = xc.get_calendar(name,start=f'{instant.year-1}-01-01',end=end).schedule
         closes = schedule['close'] + pd.Timedelta(minutes=5)
+        if name == 'XSHG' and end == pd.Timestamp('2026-12-31') and instant.year in (2026, 2027):
+            notice = json.loads((repo/'data/xshg-2027.json').read_bytes())
+            holidays = {date.fromisoformat(d) for d in notice['closedWeekdays']}
+            assert len(holidays) == 18 and all(d.year == 2027 and d.weekday() < 5 for d in holidays)
+            dates_2027 = [date(2027,1,1) + timedelta(days=i) for i in range(365)]
+            sessions = pd.DatetimeIndex([d for d in dates_2027 if d.weekday() < 5 and d not in holidays])
+            closes = pd.concat([closes, pd.Series(sessions.tz_localize('UTC') + pd.Timedelta('07:05:00'), index=sessions)])
         completed, future = closes[closes <= instant], closes[closes > instant]
         assert not completed.empty and not future.empty, 'calendar coverage unavailable'
         calendar_expectations[country] = (name,completed.index[-1].date().isoformat(),future.iloc[0])
@@ -306,10 +313,11 @@ for item in items:
             if config.get('industry'):
                 symbol = ('sh' if config['symbol'][0]=='5' else 'sz') + config['symbol']
                 assert source.hostname == 'web.ifzq.gtimg.cn' and params.get('param') == [pages[0]['param']]
-                assert [p['year'] for p in pages] == list(range(int(anchor[:4]),instant.year+1,7))
+                last_year = int(expected[:4])
+                assert [p['year'] for p in pages] == list(range(int(anchor[:4]),last_year+1,7))
                 for page in pages:
                     y = page['year']
-                    assert page['endYear'] == min(instant.year,y+6) and 0 < page['count'] < 2000
+                    assert page['endYear'] == min(last_year,y+6) and 0 < page['count'] < 2000
                     assert page['param'] == f"{symbol},day,{y}-01-01,{page['endYear']}-12-31,2000,"
             else:
                 assert [p['year'] for p in pages] == list(range(1990,instant.year+1)), (item['id'], 'annual lifetime evidence')

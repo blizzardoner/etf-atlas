@@ -318,8 +318,8 @@ def session_freshness(country, now=None):
     """Actual exchange closes plus five minutes; no weekday/age fallback.
 
     XNYS is the US equity-market calendar proxy, including Nasdaq listings.
-    XSHG's published holiday coverage is bounded by exchange-calendars; a
-    missing next session or unsupported year fails closed rather than guessing.
+    Extend XSHG through the verified 2027 SSE notice if needed; no guesses
+    beyond the exchange calendar and the published notice.
     """
     import exchange_calendars as xc
     import pandas as pd
@@ -332,6 +332,13 @@ def session_freshness(country, now=None):
             end = min(end, bound)
         cal = xc.get_calendar(name, start=f'{instant.year-1}-01-01', end=end)
         boundaries = cal.schedule['close'] + pd.Timedelta(minutes=5)
+        if name == 'XSHG' and end == pd.Timestamp('2026-12-31') and instant.year in (2026, 2027):
+            import json
+            from pathlib import Path
+            notice = json.loads((Path(__file__).resolve().parents[1]/'data/xshg-2027.json').read_bytes())
+            days = pd.bdate_range('2027-01-01','2027-12-31',freq='C',holidays=notice['closedWeekdays'])
+            closes = days.tz_localize('Asia/Shanghai').tz_convert('UTC') + pd.Timedelta(hours=15, minutes=5)
+            boundaries = pd.concat([boundaries, pd.Series(closes, index=days)])
         completed = boundaries[boundaries <= instant]
         future = boundaries[boundaries > instant]
         if completed.empty or future.empty:
@@ -637,6 +644,8 @@ def fetch_tencent(config, client, now=None):
     anchored = config.get('industry')
     first = int(config['expectedFirstDate'][:4]) if anchored else 1990
     last = dt.datetime.fromtimestamp(now,UTC).year
+    if anchored:
+        last = int(session_freshness('CN', now)['expectedLastDate'][:4])
     step, limit = (7, 2000) if anchored else (1, 640)
     for year in range(first,last+1,step):
         end_year = min(year+step-1, last)

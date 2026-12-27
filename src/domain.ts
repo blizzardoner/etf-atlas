@@ -1,4 +1,14 @@
 import type { Mode, Period, SortKey, Instrument, Filters } from "./types";
+
+export const pct = (v: number | null | undefined, signed = false) =>
+  v == null ? "—" : `${signed && v > 0 ? "+" : ""}${(v * 100).toFixed(2)}%`;
+
+export function compareMetric(a: number | null, b: number | null, direction: "asc" | "desc") {
+  if (a == null) return b == null ? 0 : 1;
+  if (b == null) return -1;
+  return direction === "asc" ? a - b : b - a;
+}
+
 export function filterAndRank(
   items: Instrument[],
   f: Filters,
@@ -38,17 +48,7 @@ export function filterAndRank(
         return false;
       return true;
     })
-    .sort((a, b) => {
-      const av = value(a),
-        bv = value(b);
-      if (av == null && bv == null) return a.symbol.localeCompare(b.symbol);
-      if (av == null) return 1;
-      if (bv == null) return -1;
-      return (
-        (av - bv) * (direction === "asc" ? 1 : -1) ||
-        a.symbol.localeCompare(b.symbol)
-      );
-    });
+    .sort((a, b) => compareMetric(value(a), value(b), direction) || a.symbol.localeCompare(b.symbol));
 }
 function validSessionDate(value: unknown): value is string {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
